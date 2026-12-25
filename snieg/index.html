@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<title>Śniegowe podwórko</title>
+<meta name="claude:search" content="A winter sandbox game in Polish. Snow falls and settles while you roll snowballs, stack and dress snowmen, build ice castles, igloos and walls, and throw snowballs that knock it all down. Full-screen illustrated snowy yard with a tool dock. Also: snowman builder, snowball fight, snow physics toy, bałwan, śnieżki.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:light;--ink:#0f2c57;--dock:#17386e;--dock2:#224a8c;--pale:#eaf5ff;--carrot:#ff7a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#3a93dd;color:var(--ink);font:500 16px/1.3 "Baloo 2","Trebuchet MS",sans-serif;-webkit-user-select:none;user-select:none}
+canvas#yard{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--carrot);outline-offset:2px}
+header{position:fixed;top:28px;left:16px;right:16px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+header>*{pointer-events:auto}
+#sign{background:var(--dock);color:#fff;border-radius:6px 6px 16px 16px;padding:8px 18px 10px;max-width:400px;pointer-events:none}
+h1{margin:0;font-size:clamp(21px,3vw,30px);font-weight:800;line-height:1.1}
+#hint{margin:3px 0 0;font-size:15px;line-height:1.25;color:#d5e7ff}
+#acts{display:flex;gap:6px;flex:none}
+#acts button,#zoom button{height:44px;min-width:44px;padding:0 13px;border-radius:14px;background:#fff;font-weight:700;display:grid;place-items:center}
+#acts button:hover,#zoom button:hover{background:var(--pale)}
+#acts button:disabled{color:#7e93b3;cursor:default}
+#acts [aria-expanded=true]{background:var(--carrot);color:#2a1100}
+#zoom{position:fixed;right:16px;top:84px;display:grid;gap:6px;font-size:22px}
+#dock{position:fixed;left:0;right:0;bottom:max(10px,env(safe-area-inset-bottom,0px));display:grid;justify-items:center;gap:8px;padding:0 8px;pointer-events:none}
+#dock>*{pointer-events:auto}
+#tray{display:flex;gap:4px;max-width:100%;overflow-x:auto;background:#fff;border-radius:18px;padding:5px;scrollbar-width:thin}
+#tray[hidden]{display:none}
+#tray button{flex:none;min-width:70px;padding:3px 6px 1px;border-radius:13px;font-size:13px;font-weight:700;display:grid;justify-items:center;white-space:nowrap}
+#tray canvas{width:46px;height:40px}
+#tray button:not([aria-pressed=true]):hover{background:var(--pale)}
+#tray [aria-pressed=true]{background:#ffdcc0}
+#tray hr{flex:none;width:2px;margin:8px 4px;border:0;background:#cfe1f5}
+#tools{display:flex;gap:2px;width:min(100%,600px);background:var(--dock);border-radius:8px 8px 20px 20px;padding:6px;color:#fff}
+#tools button{flex:1;border-radius:13px;padding:3px 0 1px;font-size:14px;font-weight:700;display:grid;justify-items:center}
+#tools canvas{width:40px;height:34px}
+#tools button:not([aria-pressed=true]):hover{background:var(--dock2)}
+#tools [aria-pressed=true]{background:#fff;color:var(--ink)}
+#panel{position:fixed;top:82px;right:16px;width:min(300px,calc(100vw - 32px));background:#fff;border-radius:20px;padding:14px 18px 16px;z-index:3;display:grid;gap:12px}
+#panel[hidden]{display:none}
+#panel label{display:grid;gap:2px;font-weight:700}
+#panel label.row{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:-6px 0}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--carrot)}
+input[type=checkbox]{width:26px;height:26px;accent-color:var(--carrot);flex:none}
+#sky{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--pale);border-radius:14px;padding:4px}
+#sky button{height:44px;border-radius:11px;font-weight:700}
+#sky [aria-pressed=true]{background:var(--dock);color:#fff}
+#keys{margin:0;font-size:14px;color:#3d5a85}
+#toast{position:fixed;left:50%;top:32%;translate:-50% 0;background:var(--carrot);color:#2a1100;font-weight:700;padding:9px 18px;border-radius:16px;opacity:0;pointer-events:none;transition:opacity .2s;text-align:center;max-width:86vw}
+#toast.on{opacity:1}
+@media(max-width:640px){header{top:22px;left:10px;right:10px;gap:8px}#sign{padding:6px 12px 8px}#hint{font-size:14px}#acts{display:grid;gap:5px}#acts button{font-size:14px;padding:0 9px}
+#zoom{right:10px;top:174px}#panel{top:174px;right:10px}#tools button{font-size:13px}#keys{display:none}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style></head><body>
+<canvas id="yard" tabindex="0" aria-label="Zaśnieżone podwórko: tu lepisz bałwany, budujesz i rzucasz śnieżkami"></canvas>
+<header>
+  <div id="sign" class="ledge"><h1>Śniegowe podwórko</h1><p id="hint"></p></div>
+  <div id="acts"><button id="undo" disabled>Cofnij</button><button id="clear">Wyczyść</button><button id="weather" aria-expanded="false" aria-controls="panel">Pogoda</button></div>
+</header>
+<div id="zoom"><button id="zin" aria-label="Przybliż">+</button><button id="zout" aria-label="Oddal">−</button></div>
+<div id="panel" hidden>
+  <label>Śnieg <input type="range" id="snow" min="0" max="100"></label>
+  <label>Wiatr <input type="range" id="wind" min="-100" max="100"></label>
+  <div id="sky" role="group" aria-label="Pora dnia"><button data-s="day">Dzień</button><button data-s="dusk">Zachód</button><button data-s="night">Noc</button></div>
+  <label class="row">Bałwany oddają śnieżkami <input type="checkbox" id="revenge"></label>
+  <label class="row">Dźwięki <input type="checkbox" id="sound"></label>
+  <p id="keys">Klawisze: 1–7 narzędzia, R obrót, Ctrl+Z cofnij, strzałki przesuwają widok, kółko myszy przybliża.</p>
+</div>
+<div id="dock"><div id="tray" role="group" aria-label="Elementy"></div><div id="tools" class="ledge" role="group" aria-label="Narzędzia"></div></div>
+<div id="toast" role="status"></div>
+<script src="matter.min.js"></script>
+<script src="sprites.js"></script>
+<script src="game.js"></script>
+</body></html>
