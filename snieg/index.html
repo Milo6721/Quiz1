@@ -34,16 +34,43 @@ function settle() { // za strome zbocze się osypuje, drobne nierówności wygł
   }
   let a = g[0]; for (let i = 1; i < n - 1; i++) { const b = g[i], q = a + g[i + 1] - 2*b; if (Math.abs(q) > .35) g[i] += q*.05; a = b; }
 }
-function spray(x, y, n, v, vx = 0, r = 2) { for (let i = 0; i < n && bits.length < 600; i++) { const a = rand(-PI, 0), s = rand(.25, 1)*v; bits.push({ x: x + rand(-3, 3), y: y - rand(0, 3), vx: Math.cos(a)*s + vx*rand(.4, 1), vy: Math.sin(a)*s, r: rand(.35, 1)*r, m: 0, s: Math.random()*12 | 0 }); } }
+function spray(x, y, n, v, vx = 0, r = 2) { for (let i = 0; i < n && bits.length < 2600; i++) { const a = rand(-PI, 0), s = rand(.25, 1)*v; bits.push({ x: x + rand(-3, 3), y: y - rand(0, 3), vx: Math.cos(a)*s + vx*rand(.4, 1), vy: Math.sin(a)*s, r: rand(.35, 1)*r, m: 0, s: Math.random()*12 | 0 }); } }
 
 // ===== kule =====
 const mass = b => b.r*b.r;
 const mk = (x, y, r) => ({ x, y, r, a: rand(0, TAU), vx: 0, vy: 0, px: x, py: y, on: false, air: 0, face: 0, gx: 0, gy: 0 });
 const carried = b => !!held?.b && b !== held.b && chain(b).includes(held.b);
 const bondOf = b => bonds.find(k => k.up === b), cut = f => { bonds = bonds.filter(k => !f(k)); };
-function crush(b, vx = 0, vy = 0) { // rozbita kula oddaje cały swój śnieg
+let shards = [], heaps = [];
+const wob = (x, y) => Math.sin(x*.31 + y*.17) + .7*Math.sin(y*.43 - x*.23 + 2) + .5*Math.sin(x*.9 + y*.71);
+function split(b, n) { // dzieli kulę na przylegające kawałki o poszarpanych brzegach
+  const R = b.r, seeds = Array.from({ length: n }, (_, i) => { const a = i*2.4 + rand(-.4, .4) + b.a, d = Math.sqrt((i + .5)/n)*R*.88; return [Math.cos(a)*d, Math.sin(a)*d]; }), out = [];
+  for (const [sx, sy] of seeds) {
+    let poly = Array.from({ length: 40 }, (_, i) => [Math.cos(i/40*TAU)*R, Math.sin(i/40*TAU)*R]);
+    for (const [qx, qy] of seeds) { if (qx === sx && qy === sy) continue; const nx = qx - sx, ny = qy - sy, m = (qx*qx + qy*qy - sx*sx - sy*sy)/2, side = p => p[0]*nx + p[1]*ny - m, next = [];
+      poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length], u = side(p), v = side(q); if (u <= 0) next.push(p); if (u*v < 0) next.push([p[0] + (q[0] - p[0])*u/(u - v), p[1] + (q[1] - p[1])*u/(u - v)]); }); poly = next; }
+    if (poly.length < 3) continue; const pts = [], amp = Math.min(R*.04, 2.2);
+    poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), c = Math.max(1, Math.round(l/4)); for (let e = 0; e < c; e++) { const x = mix(p[0], q[0], e/c), y = mix(p[1], q[1], e/c); pts.push([x - sx + wob(x + b.x, y)*amp, y - sy + wob(y, x + b.x)*amp]); } });
+    const raw = pts.map(q => q.slice()); for (let e = 0; e < 5; e++) { const o = pts.map(q => q.slice()), m = o.length; for (let i = 0; i < m; i++) for (const z of [0, 1]) pts[i][z] = o[i][z]*.4 + (o[(i + 1) % m][z] + o[(i + m - 1) % m][z])*.3; } // obłe brzegi, jak w ubitym śniegu
+    out.push({ sx, sy, pts, raw, size: Math.max(...pts.map(p => Math.hypot(...p))) });
+  } return out;
+}
+function crush(b, imp = 2) { // pękająca kula: kawałki się kruszą, drobny puch pryska od miejsca uderzenia, a śnieg zostaje w kopczyku
   balls = balls.filter(q => q !== b); cut(k => k.up === b || k.lo === b); if (held?.b === b) held = null; if (pushed === b) pushed = null;
-  const n = clamp(b.r*1.3 | 0, 9, 95), m = Math.min(PI*b.r*b.r*.6, 2600 + b.r*40)/n; for (let i = 0; i < n; i++) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*b.r, s = rand(.5, 3.2); bits.push({ x: b.x + Math.cos(a)*d, y: b.y + Math.sin(a)*d, vx: Math.cos(a)*s + vx*.3, vy: Math.sin(a)*s + vy*.25 - 1, r: rand(1.2, 2.6 + b.r*.05), m, s: Math.random()*12 | 0 }); }
+  const [nx, ny] = b.nrm || [0, 1], R = b.r, cx = nx*R, cy = ny*R, S = clamp(imp, 2, 20), vx = b.vx*SUB*.55, vy = b.vy*SUB*.4, img = shadeOf(b), w = img.width/(b.sr/R);
+  const kick = (x, y, f) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, v = S*f*(1.1 - .75*d/(2*R)); return [vx + dx/d*v*1.25, vy + dy/d*v*(ny > .5 ? .6 : .9)]; };
+  if (R > 11) for (const p of split(b, clamp(R/2.3 | 0, 6, 52))) { const [kx, ky] = kick(p.sx, p.sy, rand(.12, .5)); shards.push({ x: b.x + p.sx, y: b.y + p.sy, sx: p.sx, sy: p.sy, pts: p.pts, raw: p.raw, lit: Math.hypot(p.sx/R + .35, p.sy/R + .28) + p.size/R < .9, size: p.size, img, w, vx: kx, vy: ky, a: 0, w2: rand(-.05, .05)*(.4 + S*.08), k: 1, melt: rand(.955, .985), land: 0, t: 0 }); }
+  for (let i = clamp(R*R*.24 | 0, 70, 1000); i--;) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*R, x = Math.cos(a)*d, y = Math.sin(a)*d, [kx, ky] = kick(x, y, rand(.1, 1)), q = Math.random()**3; grain(b.x + x, b.y + y, kx + rand(-.7, .7), ky + rand(-.8, .4), .45 + q*2.2); }
+  const drop = Math.max(0, top(b.x) - b.y - R); heaps.push({ x: clamp(b.x + vx*6, 0, W), area: Math.min(PI*R*R*.45, 2400 + R*55), reach: R*1.7 + 16, wait: Math.sqrt(drop*5) + 3 | 0, t: 0 });
+}
+const grain = (x, y, vx, vy, r) => bits.length < 3200 && bits.push({ x, y, vx, vy, r, m: 0, s: Math.random()*12 | 0, drag: clamp(.075 - r*.026, .012, .07) });
+function crumble() {
+  for (const p of shards) {
+    p.t++; if (!p.land) { p.vy += .42; p.x += p.vx; p.y += p.vy; p.a += p.w2; if (p.t > 5) p.k *= p.melt; if (p.x < 0 || p.x > W) { p.x = clamp(p.x, 0, W); p.vx *= -.2; } if (p.y + p.size*p.k*.55 > top(p.x)) { p.land = 1; const n = Math.min(12, p.size*.5 | 0) + 2; for (let i = 0; i < n; i++) { const e = rand(-1, 1); grain(p.x + e*p.size*.8, p.y + p.size*.4, e*rand(.6, 1.6 + p.vy*.22) + p.vx*.4, -rand(.2, 1 + p.vy*.16), rand(.6, 2)); } } }
+    else { p.land++; p.vx *= .8; p.x += p.vx; p.y += p.size*.045; p.k *= .955; } // kawałek zapada się w kopczyk
+    for (let i = 0; i < 2; i++) if (p.size > 4 && Math.random() < .6) { const e = p.pts[Math.random()*p.pts.length | 0]; grain(p.x + e[0]*p.k, p.y + e[1]*p.k, p.vx*.6 + rand(-.5, .5), p.vy*.5 + rand(-.4, .3), rand(.45, 1.3)); }
+  } shards = shards.filter(p => p.land < 26 && p.k > .25 && p.t < 400);
+  for (const h of heaps) { if (h.wait-- > 0) continue; h.t++; const n = Math.ceil(h.reach/COL), i = col(h.x), f = q => 1 - (1 - q)**2, d = f(h.t/34) - f((h.t - 1)/34), peak = h.area*15/(16*h.reach)*d; for (let k = -n; k <= n; k++) ground[clamp(i + k < 0 ? -i - k : i + k >= ground.length ? 2*ground.length - 2 - i - k : i + k, 0, ground.length - 1)] += peak*Math.max(0, 1 - (k*COL/h.reach)**2)**2; } heaps = heaps.filter(h => h.t < 34);
 }
 function under(b) { // najgłębszy punkt kuli względem śniegu
   const sink = Math.min(b.r*(held?.b === b ? .2 : .13), 13); let deep = -1e9, nx = 0; for (let k = -4; k <= 4; k++) { const q = k*.2, x = b.x + Math.sin(q)*b.r, d = b.y + Math.cos(q)*b.r - sink - top(x); if (d > deep) { deep = d; nx = -Math.sin(q); } } return [deep, nx];
@@ -71,8 +98,8 @@ function physics() {
         const mp = 1/mass(p), mq = 1/mass(q), o = (R - d)/(mp + mq)*.9; p.x -= nx*o*mp; p.y -= ny*o*mp; q.x += nx*o*mq; q.y += ny*o*mq;
       }
       for (const b of order) {
-        const [deep, nx] = under(b); if (deep > 0) { if (!b.on) b.hit = Math.max(b.hit, b.vy*SUB); b.on = true; b.y -= deep; if (held?.b !== b) b.x += nx*deep*.35; }
-        if (b.x < b.r || b.x > W - b.r) { if (!b.on && pushed !== b && Math.abs(b.vx)*SUB > SMASH + 2) b.hit = SMASH + 1; b.x = b.x < b.r ? b.r : W - b.r; } if (b.y < b.r - H && held?.b === b) b.y = b.r - H;
+        const [deep, nx] = under(b); if (deep > 0) { if (!b.on && b.vy*SUB > b.hit) { b.hit = b.vy*SUB; b.nrm = [0, 1]; } b.on = true; b.y -= deep; if (held?.b !== b) b.x += nx*deep*.35; }
+        if (b.x < b.r || b.x > W - b.r) { if (!b.on && pushed !== b && Math.abs(b.vx)*SUB > SMASH + 2) { b.hit = Math.abs(b.vx)*SUB; b.nrm = [Math.sign(b.vx), 0]; } b.x = b.x < b.r ? b.r : W - b.r; } if (b.y < b.r - H && held?.b === b) b.y = b.r - H;
       }
     }
     for (const b of order) {
@@ -93,19 +120,21 @@ function physics() {
 }
 function meet(p, q, nx, ny) { // zderzenie dwóch kul
   const rel = ((p.vx - q.vx)*nx + (p.vy - q.vy)*ny)*SUB; if (rel < 6.5) return;
-  spray(p.x + nx*p.r, p.y + ny*p.r, Math.min(16, rel*1.2), 2.6); p.bang = Math.max(p.bang || 0, rel); q.bang = Math.max(q.bang || 0, rel); if (rel > SMASH && held?.b !== p && held?.b !== q && !carried(p) && !carried(q)) p.smash = q.smash = true;
+  spray(p.x + nx*p.r, p.y + ny*p.r, Math.min(16, rel*1.2), 2.6); p.bang = Math.max(p.bang || 0, rel); q.bang = Math.max(q.bang || 0, rel); if (rel > SMASH && held?.b !== p && held?.b !== q && !carried(p) && !carried(q)) { p.smash = q.smash = rel; p.nrm = [nx, ny]; q.nrm = [-nx, -ny]; }
   // śnieg się nie odbija: pęd przechodzi na trafioną kulę w kierunku rzutu
   cut(k => (k.up === p || k.up === q) && rel > 7 || (k.lo === p || k.lo === q) && rel > 9);
   const ux = p.vx - q.vx, uy = p.vy - q.vy, M = mass(p) + mass(q), fp = mass(q)/M*.8, fq = mass(p)/M*.8 + .12;
   p.to = [p.vx - ux*fp, p.vy - uy*fp*.6]; q.to = [q.vx + ux*fq, q.vy + uy*fq*.6]; const t = Math.abs(p.vx) > Math.abs(q.vx) ? q : p; if (Math.abs(ny) < .8) t.to[1] = Math.min(t.to[1], -.5);
 }
 const chain = b => { const l = [b]; for (let k; k = bonds.find(q => q.lo === l.at(-1)); ) l.push(k.up); for (let k; k = bondOf(l[0]); ) l.unshift(k.lo); return l; };
-function collapse(l) { for (const b of l) { if (b.face) fling(b, l[l.indexOf(b) - 1]); crush(b, b.vx*SUB, 0); } }
+function collapse(l, imp) { // najpierw pęka dolna kula, wyższe spadają i pękają jedna po drugiej
+  for (const b of l) if (b.face) fling(b, l[l.indexOf(b) - 1]); const [b, ...rest] = l; for (const q of rest) { q.doom = true; q.vx += rand(-.12, .12); } crush(b, imp); cut(k => rest.includes(k.up));
+}
 function stacking() {
   // Kula położona na innej zostaje na niej, chwilę się kiwa i siada na środku.
   for (const u of [...balls]) {
-    if (held?.b === u || u.on || bondOf(u) || !balls.includes(u)) continue; let best = null, bd = 9;
-    for (const l of balls) { if (l === u || held?.b === l || bonds.some(k => k.lo === l)) continue; const d = Math.hypot(u.x - l.x, u.y - l.y) - u.r - l.r; if (d < 1.2 && u.y < l.y && d < bd) { bd = d; best = l; } }
+    if (held?.b === u || u.on || u.doom || bondOf(u) || !balls.includes(u)) continue; let best = null, bd = 9;
+    for (const l of balls) { if (l === u || l.doom || held?.b === l || bonds.some(k => k.lo === l)) continue; const d = Math.hypot(u.x - l.x, u.y - l.y) - u.r - l.r; if (d < 1.2 && u.y < l.y && d < bd) { bd = d; best = l; } }
     if (!best) continue;
     const dx = u.x - best.x, dy = u.y - best.y, lean = Math.atan2(dx, -dy), rv = Math.hypot(u.vx - best.vx, u.vy - best.vy)*SUB;
     if (Math.abs(lean) < .85 && rv < 6 && Math.abs(best.vx)*SUB < 1.2) { bonds.push({ lo: best, up: u, dx, dy, lean, spin: 0, R: Math.hypot(dx, dy), strain: 0, age: 0 }); u.vx = best.vx; u.vy = 0; spray(u.x, u.y + u.r, 6, 1.2); if (pushed === u || pushed === best) pushed = null; }
@@ -124,8 +153,9 @@ function stacking() {
   }
   for (const b of [...balls]) { // rzucona kula pęka przy uderzeniu, a rzucony bałwan rozsypuje się cały
     if (!balls.includes(b)) continue; const free = held?.b !== b && !carried(b), l = chain(b), hard = b.hit > SMASH; b.bang = 0;
-    if (free && b.smash) collapse([b]); else if (free && hard) collapse(l.slice(l.indexOf(b))); else if (free && b.hit > 6) { spray(b.x, top(b.x), Math.min(22, b.hit*1.6), 2.8); dent(b, b.hit); }
-    b.smash = false; if (b.on) for (const q of l) q.air = 0;
+    const touch = b.doom && (b.on || balls.some(q => q !== b && !q.doom && Math.hypot(q.x - b.x, q.y - b.y) < q.r + b.r + 1 && q.y > b.y));
+    if (free && (b.smash || hard || touch)) collapse(b.smash && !hard ? [b] : l.slice(l.indexOf(b)), b.smash ? b.smash*.8 : Math.max(b.hit, 5)); else if (free && b.hit > 6) { spray(b.x, top(b.x), Math.min(22, b.hit*1.6), 2.8); dent(b, b.hit); }
+    b.smash = 0; if (b.on) for (const q of l) q.air = 0;
   }
 }
 function dent(b, v) { const got = take(b.x, b.r*Math.min(v, 16)*.5, b.r*.8); put(b.x - b.r*1.15, got/2, 12); put(b.x + b.r*1.15, got/2, 12); }
@@ -170,9 +200,9 @@ function weather() {
     if (f.y > top(clamp(f.x, 0, W)) + 1 || (f.z > .4 && balls.some(b => (f.x - b.x)**2 + (f.y - b.y)**2 < b.r*b.r*.9))) { if (flakes.length > n + 2 && Math.random() < .5) continue; f.x = rand(0, W); f.y = -H - rand(4, 40); f.vx = f.vy = 0; }
     flakes[k++] = f;
   } flakes.length = k;
-  k = 0; for (const b of bits) { b.vy += .2; b.x += b.vx; b.y += b.vy; b.vx *= .99; if (b.y > top(b.x) && b.vy > 0) { if (b.m) put(clamp(b.x, 0, W), b.m, 14); } else bits[k++] = b; } bits.length = k;
+  k = 0; for (const b of bits) { if (b.rest) { b.y = top(b.x) - b.r*.3; if (--b.rest) bits[k++] = b; continue; } const e = 1 - (b.drag || .012); b.vx *= e; b.vy = b.vy*e + .28; b.x += b.vx; b.y += b.vy; if (b.x < 0 || b.x > W) b.vx *= -.3; if (b.y > top(clamp(b.x, 0, W)) && b.vy > 0) { if (b.r > 1.3) { b.rest = 20 + Math.random()*50 | 0; bits[k++] = b; } } else bits[k++] = b; } bits.length = k;
 }
-function step() { tick++; sweep(); physics(); stacking(); gather(); weather(); settle(); for (const p of parts) { p.vy += .3; p.x += p.vx; p.y += p.vy; p.a += p.w; if (p.y > top(clamp(p.x, 0, W)) - 2) { p.y = top(clamp(p.x, 0, W)) - 2; p.vx *= .8; p.vy = 0; p.w *= .8; p.t -= 1/60; } } parts = parts.filter(p => p.t > 0); }
+function step() { tick++; sweep(); physics(); stacking(); gather(); crumble(); weather(); settle(); for (const p of parts) { p.vy += .3; p.x += p.vx; p.y += p.vy; p.a += p.w; if (p.y > top(clamp(p.x, 0, W)) - 2) { p.y = top(clamp(p.x, 0, W)) - 2; p.vx *= .8; p.vy = 0; p.w *= .8; p.t -= 1/60; } } parts = parts.filter(p => p.t > 0); }
 
 // ===== mysz i palec =====
 const pick = (x, y, pad = 4) => { let best = null, bd = 1e9; for (const b of balls) { const d = Math.hypot(b.x - x, b.y - y) - b.r; if (d < pad && d < bd) { bd = d; best = b; } } return best; };
@@ -230,22 +260,23 @@ function fling(h, body) { // strącone oczy, nos, szalik i ręce rozlatują się
 }
 function drawPart(p) { c.save(); c.globalAlpha = Math.min(1, p.t); c.translate(p.x, p.y); c.rotate(p.a); const r = p.r; if (p.kind === 'eye') { c.fillStyle = COAL; lump(0, 0, r*.1 + 1); } else if (p.kind === 'nose') carrot(-r*.3, 0, r*.7, r*.22, 1); else if (p.kind === 'scarf') { c.lineWidth = r*.12; cloth([[-r*.8, -r*.16], [0, 0], [r*.8, -r*.18], [r*.82, r*.14], [0, r*.32], [-r*.8, r*.16]], CARROT); } else { c.strokeStyle = TWIG; c.lineWidth = Math.max(1.8, r*.08); c.lineCap = 'round'; c.beginPath(); c.moveTo(-r*.5, 0); c.lineTo(r*.6, 0); c.moveTo(r*.15, 0); c.lineTo(r*.5, -r*.28); c.stroke(); } c.restore(); }
 // --- płatki i okruchy: nieregularne plamki zamiast kółek ---
-const specks = Array.from({ length: 12 }, (_, s) => { const k = document.createElement('canvas'); k.width = k.height = 32; const x = k.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); for (let i = 0; i < 16; i++) { const t = i/16*TAU, q = 11*(1 + .24*Math.sin(2*t + s*9) + .15*Math.sin(3*t + s*5)); x.lineTo(16 + Math.cos(t)*q, 16 + Math.sin(t)*q); } x.fill(); return k; });
+const specks = Array.from({ length: 12 }, (_, s) => { const k = document.createElement('canvas'); k.width = k.height = 32; const x = k.getContext('2d'); x.fillStyle = SNOW; x.beginPath(); for (let i = 0; i < 16; i++) { const t = i/16*TAU, q = 11*(1 + .24*Math.sin(2*t + s*9) + .15*Math.sin(3*t + s*5)); x.lineTo(16 + Math.cos(t)*q, 16 + Math.sin(t)*q); } x.fill(); return k; });
 const speck = (s, x, y, r) => c.drawImage(specks[s], x - r*1.45, y - r*1.45, r*2.9, r*2.9);
 const paper = (() => { const k = document.createElement('canvas'); k.width = k.height = NS; const x = k.getContext('2d'), im = x.createImageData(NS, NS); for (let i = 0; i < NS*NS; i++) { im.data[i*4] = 120; im.data[i*4 + 1] = 122; im.data[i*4 + 2] = 128; im.data[i*4 + 3] = 255*.34*clamp((.42 - noise[i])*2.4, 0, 1); } x.putImageData(im, 0, 0); return k; })();
 const fade = (() => { const k = document.createElement('canvas'); k.width = 1; k.height = 64; const x = k.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, `rgba(${INK},1)`); g.addColorStop(1, `rgba(${INK},0)`); x.fillStyle = g; x.fillRect(0, 0, 1, 64); return k; })();
+function drawShard(p) { c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.scale(p.k, p.k); c.beginPath(); const e = ease(2, 13, p.t); p.pts.forEach((q, i) => c.lineTo(mix(p.raw[i][0], q[0], e), mix(p.raw[i][1], q[1], e))); c.closePath(); c.fillStyle = SNOW; c.fill(); if (p.t < 3) { c.strokeStyle = SNOW; c.lineWidth = .8; c.stroke(); } if (!p.lit) { c.clip(); c.drawImage(p.img, -p.sx - p.w/2, -p.sy - p.w/2, p.w, p.w); } c.strokeStyle = `rgba(${INK},.3)`; c.lineWidth = 1.6; c.globalAlpha = Math.min(1, p.t/6); c.stroke(); c.restore(); }
 let paperFill = null, rough = [];
 function draw() {
   c.setTransform(D, 0, 0, D, 0, 0); c.globalAlpha = 1; c.fillStyle = BACK; c.fillRect(0, 0, W, H); c.translate(0, H);
   const snowing = near => { for (const f of flakes) if (f.z > .6 === near) { c.globalAlpha = mix(.38, .7, f.z); speck(f.s, f.x, f.y, mix(.8, 1.9, f.z)); } c.globalAlpha = 1; };
   snowing(false);
-  const order = [...balls].sort((p, q) => (p === held?.b) - (q === held?.b) || q.y - p.y); for (const b of order) drawBall(b); for (const b of order) if (b.face) drawFace(b);
+  const order = [...balls].sort((p, q) => (p === held?.b) - (q === held?.b) || q.y - p.y); for (const p of shards) drawShard(p); for (const b of order) drawBall(b); for (const b of order) if (b.face) drawFace(b);
   let hi = 0; for (const h of ground) if (h > hi) hi = h; const n = ground.length, G = i => ground[clamp(i, 0, n - 1)], E = i => -G(i) - rough[clamp(i, 0, n - 1)];
   c.save(); c.beginPath(); c.moveTo(-4, 4); c.lineTo(-4, E(0)); for (let i = 0; i < n - 1; i++) c.quadraticCurveTo(i*COL, E(i), (i + .5)*COL, (E(i) + E(i + 1))/2); c.lineTo(W + 4, 4); c.closePath(); c.fillStyle = SNOW; c.fill(); c.clip();
   for (let i = 0; i < n; i += 2) { const s = (G(i - 4) + G(i - 8) + G(i - 13) - G(i + 4) - G(i + 8) - G(i + 13))/(50*COL), a = clamp(s*.62, 0, .34); if (a > .01) { c.globalAlpha = a; c.drawImage(fade, i*COL, -ground[i] - 2, COL*2, 52); } } c.globalAlpha = 1;
   const g = c.createLinearGradient(0, -hi*.7, 0, 0); g.addColorStop(0, `rgba(${INK},0)`); g.addColorStop(1, `rgba(${INK},.2)`); c.fillStyle = g; c.fillRect(0, -hi, W, hi); paperFill ||= c.createPattern(paper, 'repeat'); c.save(); c.scale(1/D, 1/D); c.fillStyle = paperFill; c.fillRect(0, -hi*D - 8, W*D, hi*D + 12); c.restore();
   for (const b of balls) { const y = top(b.x), up = clamp((y - b.y - b.r*.8)/140, 0, 1); if (up >= 1) continue; c.save(); c.translate(b.x + b.r*.12, y + 3); c.scale(b.r*(.95 + up*.4), Math.min(b.r*.26 + 3, 22)); const q = c.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, `rgba(${INK},${.42*(1 - up)})`); q.addColorStop(1, `rgba(${INK},0)`); c.fillStyle = q; c.fillRect(-1, -1, 2, 2); c.restore(); }
-  c.restore(); for (const b of bits) speck(b.s, b.x, b.y, b.r); for (const p of parts) drawPart(p); snowing(true);
+  c.restore(); c.fillStyle = SNOW; for (const b of bits) if (b.r < 1) c.fillRect(b.x - b.r*.85, b.y - b.r*.85, b.r*1.7, b.r*1.7); else speck(b.s, b.x, b.y, b.r); for (const p of parts) drawPart(p); snowing(true);
 }
 
 // ===== start =====
@@ -261,7 +292,7 @@ function start(s) {
   let last = performance.now(), acc = 0; const loop = now => { requestAnimationFrame(loop); acc = Math.min(acc + now - last, 60); last = now; while (acc >= 16.6) { step(); acc -= 16.667; } draw(); }; requestAnimationFrame(loop);
   window.claude?.hot?.snapshot(() => ({ v: 3, g: Array.from(ground, Math.round), b: balls.map(b => [b.x, b.y, b.r, b.a]) }));
 }
-window.snow = { get s() { return { pushed, parts, balls, bonds, flakes, rate, H, W, held }; }, top, step, draw, avg: () => ground.reduce((a, b) => a + b, 0)/ground.length, full };
+window.snow = { get s() { return { pushed, parts, shards, bits, heaps, balls, bonds, flakes, rate, H, W, held }; }, top, step, draw, avg: () => ground.reduce((a, b) => a + b, 0)/ground.length, full };
 if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d?.v === 3 ? d : null)); else start(window.claude?.hot?.data);
 }
 </script></body></html>
