@@ -1,209 +1,215 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8">
 <title>Śniegowe podwórko</title>
-<meta name="claude:search" content="A quiet snow toy on one plain dark screen. Snow falls, piles up and stops. Take snow from anywhere, roll it into balls, stack a snowman, or turn a lump into a block and resize it with the arrow keys to build an igloo. No menus, only white snow. Also: snowman builder, snow sandbox, bałwan.">
+<meta name="claude:search" content="A quiet snow toy on one plain dark screen. Snow falls, piles up and stops. Press on the snow to scoop a snowball, drag it along to make it grow, stack balls into a snowman, or let go mid-swing to throw. No menus, only white snow. Also: snowman builder, snow sandbox, snowball physics, bałwan, śnieżki.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:dark}
-html,body{height:100%;margin:0;overflow:hidden;background:#202226}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;-webkit-user-select:none;user-select:none}
+html,body{height:100%;margin:0;overflow:hidden;background:#262624}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 </style></head><body>
-<canvas id="snow" tabindex="0" aria-label="Śnieg. Przeciągnij po nim, żeby zrobić kulę. Strzałki w lewo i w prawo zmieniają wielkość, strzałka w górę zmienia kulę w kostkę."></canvas>
+<canvas id="snow" aria-label="Śnieg. Naciśnij i przeciągnij, żeby utoczyć kulę. Połóż mniejszą na większej, a powstanie bałwan."></canvas>
 <script>
 {
 const cv = document.getElementById('snow'), c = cv.getContext('2d');
-const PI = Math.PI, TAU = PI*2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random()*(b - a);
-const COL = 4, MIN = 5, HALF = Math.sqrt(PI)/2;   // kostka ma tyle samo śniegu co kula o promieniu r
-let W = 0, H = 0, D = 1, ground = [], falling = true;
-let pieces = [], bits = [], flakes = [], hold = null, sel = null, selT = 0, mouse = { x: 0, y: 0 };
-// y liczone od dolnej krawędzi ekranu: 0 to dół, w górę jest na minusie
+const PI = Math.PI, TAU = PI*2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random()*(b - a), mix = (a, b, t) => a + (b - a)*t;
+const COL = 3, FLOOR = 3, SUB = 4, GRAV = .52, BACK = '#262624';
+let W = 0, H = 0, D = 1, ground = new Float32Array(2), balls = [], bonds = [], bits = [], flakes = [], held = null, mouse = { x: -99, y: 99 }, tick = 0;
+// Oś y idzie w dół, a 0 to dolna krawędź ekranu.
 
-// ---- śnieg na ziemi ----
-const N = () => ground.length, col = x => clamp(Math.round(x/COL), 0, N() - 1), top = x => -ground[col(x)];
-const full = () => clamp(H*.2, 80, 190);
-function put(x, area, spread = 3) { const i = col(x), h = area/COL/(spread*2 + 1); for (let k = -spread; k <= spread; k++) ground[clamp(i + k, 0, N() - 1)] += h; }
-function take(x, area, reach) { // zabiera śnieg wokół x, zwraca ile się udało
-  const i = col(x), n = Math.ceil(reach/COL); let got = 0, sum = 0; const w = [];
-  for (let k = -n; k <= n; k++) if (i + k >= 0 && i + k < N()) { const q = (1 - (k/(n + 1))**2)*Math.max(0, ground[i + k] - MIN); w.push([i + k, q]); sum += q*COL; }
-  const f = Math.min(1, area/(sum || 1)); for (const [j, q] of w) { ground[j] -= q*f; got += q*f*COL; } return got;
+// ===== warstwa śniegu =====
+const col = x => clamp(Math.round(x/COL), 0, ground.length - 1), top = x => -ground[col(x)];
+const full = () => clamp(H*.125, 56, 100), maxR = () => clamp(Math.min(W*.13, H*.085), 34, 65);
+function put(x, area, reach = 9) { const n = Math.ceil(reach/COL), i = col(x); let s = 0; for (let k = -n; k <= n; k++) s += 1 - (k/(n + 1))**2; for (let k = -n; k <= n; k++) ground[clamp(i + k < 0 ? -i - k : i + k >= ground.length ? 2*ground.length - 2 - i - k : i + k, 0, ground.length - 1)] += area/COL*(1 - (k/(n + 1))**2)/s; }
+function take(x, area, reach) {
+  const n = Math.ceil(reach/COL), i = col(x), w = []; let sum = 0;
+  for (let k = -n; k <= n; k++) { const j = i + k; if (j < 0 || j >= ground.length) continue; const q = Math.max(0, ground[j] - FLOOR)*(1 - (k/(n + 1))**2); w.push(j, q); sum += q*COL; }
+  const f = Math.min(1, area/(sum || 1)); for (let k = 0; k < w.length; k += 2) ground[w[k]] -= w[k + 1]*f; return sum*f;
 }
-function level() { // strome boki się osypują, a drobne zęby wygładzają; ilość śniegu się nie zmienia
-  for (let i = 1; i < N(); i++) { const d = ground[i] - ground[i - 1], m = 1.9, q = Math.abs(d) > m ? (Math.abs(d) - m)*.25*Math.sign(d) : 0; ground[i] -= q; ground[i - 1] += q; }
-  let a = ground[0]; for (let i = 1; i < N() - 1; i++) { const b = ground[i]; ground[i] += (a + ground[i + 1] - 2*b)*.09; a = b; }
+function settle() { // za strome zbocze się osypuje, drobne nierówności wygładzają; ubytek zawsze ląduje obok
+  const g = ground, n = g.length, steep = COL*.62;
+  for (let pass = 0; pass < 2; pass++) for (let k = 1; k < n; k++) {
+    const i = (tick + pass) & 1 ? k : n - k, d = g[i] - g[i - 1], over = Math.abs(d) - steep; if (over <= 0) continue;
+    const q = over*.24*Math.sign(d); g[i] -= q; g[i - 1] += q; if (over > 2.4 && Math.random() < .03) spray((i - (d > 0 ? 1 : 0))*COL, -Math.max(g[i], g[i - 1]), 1, .9, -Math.sign(d)*1.1);
+  }
+  let a = g[0]; for (let i = 1; i < n - 1; i++) { const b = g[i]; g[i] += (a + g[i + 1] - 2*b)*.05; a = b; }
 }
-function restY(p) { const h = half(p); let s = 0, n = 0; for (let x = p.x - h*.5; x <= p.x + h*.5; x += COL) { s += top(x); n++; } return s/n - h + clamp(h*.22, 3, 12); }
+function spray(x, y, n, v, vx = 0, r = 2) { for (let i = 0; i < n && bits.length < 600; i++) { const a = rand(-PI, 0), s = rand(.25, 1)*v; bits.push({ x: x + rand(-3, 3), y: y - rand(0, 3), vx: Math.cos(a)*s + vx*rand(.4, 1), vy: Math.sin(a)*s, r: rand(.45, 1)*r, m: 0 }); } }
 
-// ---- kawałki śniegu ----
-const half = p => p.box ? p.r*HALF : p.r;
-const maxR = () => Math.min(W, H)*.21;
-const mk = (x, y, r) => ({ x, y, r, a: 0, box: false, vx: 0, vy: 0, still: false, ground: false, link: new Set(), dots: [], seed: Math.random()*1e4 | 0 });
-function reach(p, dir) { if (!p.box) return p.r; const t = dir - p.a; return half(p)/Math.max(Math.abs(Math.cos(t)), Math.abs(Math.sin(t))); }
-const norm = a => Math.atan2(Math.sin(a), Math.cos(a)), square = a => a - Math.round(a/(PI/2))*(PI/2);
-function touch(p, q) { // jak p przylgnęłoby do q
-  let dx = p.x - q.x, dy = p.y - q.y; const dist = Math.hypot(dx, dy); let dir = dist < 4 ? -PI/2 : Math.atan2(dy, dx);
-  if (!p.box && !q.box) { const d = norm(dir + PI/2); if (Math.abs(d) < .7) dir = -PI/2 + d*.25; }
-  else if (q.box) { const d = square(dir - q.a); if (Math.abs(d) < .16) dir -= d; }
-  else if (p.box) { const d = norm(dir + PI/2); if (Math.abs(d) < .2) dir = -PI/2; }
-  const L = (half(p) + reach(q, dir))*(p.box || q.box ? .985 : .86);
-  return { q, gap: dist - L, dir, x: q.x + Math.cos(dir)*L, y: q.y + Math.sin(dir)*L, a: p.box ? square(dir) : p.a };
+// ===== kule =====
+const mass = b => b.r*b.r;
+const mk = (x, y, r) => ({ x, y, r, a: rand(0, TAU), vx: 0, vy: 0, px: x, py: y, on: false, seed: rand(0, 200) | 0, air: 0 });
+const bondOf = b => bonds.find(k => k.up === b), cut = f => { bonds = bonds.filter(k => !f(k)); };
+function crush(b, vx = 0, vy = 0) { // rozbita kula oddaje cały swój śnieg
+  balls = balls.filter(q => q !== b); cut(k => k.up === b || k.lo === b); if (held?.b === b) held = null;
+  const n = clamp(b.r*1.3 | 0, 9, 60), m = PI*b.r*b.r*.6/n; for (let i = 0; i < n; i++) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*b.r, s = rand(.5, 3.2); bits.push({ x: b.x + Math.cos(a)*d, y: b.y + Math.sin(a)*d, vx: Math.cos(a)*s + vx*.3, vy: Math.sin(a)*s + vy*.25 - 1, r: rand(1.4, 3 + b.r*.07), m }); }
 }
-function snap(p, near) { let b = null; for (const q of pieces) if (q !== p && q.still) { const t = touch(p, q); if (t.gap < near && (!b || t.gap < b.gap)) b = t; } if (b && b.y > restY({ ...p, x: b.x })) { b.y = restY({ ...p, x: b.x }); if (p.box) b.a = 0; } return b; }
-function stick(p) { p.still = true; p.vx = p.vy = 0; p.link = new Set(); for (const q of pieces) if (q !== p && q.still && touch(p, q).gap < 5) { p.link.add(q); q.link.add(p); } p.ground = p.y >= restY(p) - 3; crumbs(p.x, p.y + half(p)*.9, 5, 1.2); }
-function loose(p) { p.still = p.ground = false; for (const q of p.link) q.link.delete(p); p.link.clear(); }
-function groups() { const seen = new Set(), out = []; for (const p of pieces) if (p.still && !seen.has(p)) { const g = [p]; seen.add(p); for (const a of g) for (const b of a.link) if (!seen.has(b)) { seen.add(b); g.push(b); } out.push(g); } return out; }
-function crumbs(x, y, n, v, r = 2.6) { for (let i = 0; i < n && bits.length < 500; i++) { const a = rand(0, TAU), s = rand(.2, 1)*v; bits.push({ x: x + rand(-3, 3), y: y + rand(-3, 3), vx: Math.cos(a)*s, vy: Math.sin(a)*s - v*.4, r: rand(.4, 1)*r, m: 0 }); } }
-function burst(p, vx = 0, vy = 0) { // rozpada się i cały śnieg wraca na ziemię
-  loose(p); pieces = pieces.filter(q => q !== p); if (sel === p) sel = null;
-  const n = clamp(p.r | 0, 10, 60), m = PI*p.r*p.r/n; for (let i = 0; i < n; i++) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*p.r; bits.push({ x: p.x + Math.cos(a)*d, y: p.y + Math.sin(a)*d, vx: Math.cos(a)*rand(.5, 3) + vx*.25, vy: Math.sin(a)*rand(.5, 3) + vy*.2 - 1, r: rand(2, 5 + p.r*.07), m }); }
+function under(b) { // najgłębszy punkt kuli względem śniegu
+  const sink = b.r*(held?.b === b ? .2 : .13); let deep = -1e9, nx = 0; for (let k = -4; k <= 4; k++) { const q = k*.2, x = b.x + Math.sin(q)*b.r, d = b.y + Math.cos(q)*b.r - sink - top(x); if (d > deep) { deep = d; nx = -Math.sin(q); } } return [deep, nx];
 }
-function resize(p, dr) {
-  const r = clamp(p.r + dr, 12, maxR()), area = PI*(r*r - p.r*p.r); if (!area) return; const h0 = half(p), up = p !== hold?.p && p.still;
-  if (area > 0) { const got = take(p.x, area, 260); if (got < area*.2) { falling = true; return; } p.r = Math.sqrt(p.r*p.r + got/PI); } else { put(p.x, -area, 14); p.r = r; }
-  if (p === hold?.p) hold.set = 1; if (p.box) last.r = p.r;
-  if (up) { const d = half(p) - h0, seen = new Set([p]), l = [p]; for (const a of l) for (const b of a.link) if (!seen.has(b) && b.y < a.y - 4) { seen.add(b); l.push(b); } if (!p.ground) p.y -= d; else p.y = restY(p); for (const b of l.slice(1)) b.y -= d*2; }
+function physics() {
+  const g = GRAV/SUB/SUB, order = balls;
+  for (const b of order) { b.on = false; b.hit = 0; }
+  for (let s = 0; s < SUB; s++) {
+    const hits = [];
+    for (const b of order) {
+      b.px = b.x; b.py = b.y;
+      if (held?.b === b) { const tx = mouse.x + held.ox, ty = mouse.y + held.oy; let vx = (tx - b.x)*.11, vy = (ty - b.y)*.11; const v = Math.hypot(vx, vy), m = 34/SUB; if (v > m) { vx *= m/v; vy *= m/v; } b.vx = mix(b.vx, vx, .42); b.vy = mix(b.vy, vy, .42); }
+      else b.vy += g;
+      b.x += b.vx; b.y += b.vy;
+    }
+    for (let it = 0; it < 4; it++) {
+      for (const k of bonds) { // docisk jednej kuli na drugiej
+        const ex = k.up.x - k.lo.x - k.dx, ey = k.up.y - k.lo.y - k.dy, mu = 1/mass(k.up), ml = 1/mass(k.lo), w = mu + ml; k.strain = Math.max(k.strain, Math.hypot(ex, ey));
+        k.up.x -= ex*mu/w; k.up.y -= ey*mu/w; k.lo.x += ex*ml/w; k.lo.y += ey*ml/w;
+      }
+      for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) {
+        const p = order[i], q = order[j], dx = q.x - p.x, dy = q.y - p.y, R = p.r + q.r; if (Math.abs(dx) > R || Math.abs(dy) > R) continue; const d = Math.hypot(dx, dy) || .01; if (d >= R || bonds.some(k => (k.up === p && k.lo === q) || (k.up === q && k.lo === p))) continue;
+        const nx = dx/d, ny = dy/d; if (!it) meet(p, q, nx, ny); hits.push(p, q, nx, ny);
+        const mp = 1/mass(p), mq = 1/mass(q), o = (R - d)/(mp + mq)*.9; p.x -= nx*o*mp; p.y -= ny*o*mp; q.x += nx*o*mq; q.y += ny*o*mq;
+      }
+      for (const b of order) {
+        const [deep, nx] = under(b); if (deep > 0) { if (!b.on) b.hit = Math.max(b.hit, b.vy*SUB); b.on = true; b.y -= deep; if (held?.b !== b) b.x += nx*deep*.35; }
+        if (b.x < b.r) b.x = b.r; else if (b.x > W - b.r) b.x = W - b.r; if (b.y < b.r - H && held?.b === b) b.y = b.r - H;
+      }
+    }
+    for (const b of order) {
+      const free = held?.b !== b, stack = bonds.some(k => k.up === b || k.lo === b);
+      let vx = b.x - b.px, vy = b.y - b.py; if (b.to) { if (free) { [vx, vy] = b.to; b.x = b.px + vx; b.y = b.py + vy; } b.to = null; }
+      if (free && b.vx && Math.sign(vx) !== Math.sign(b.vx) && (b.x <= b.r || b.x >= W - b.r)) vx = -b.vx*.25;
+      if (free && b.on) { // toczenie ze stopniowym hamowaniem, a na końcu kula staje
+        vx *= stack ? .7 : .993; if (Math.abs(vx)*SUB < (stack ? .5 : .16)) { b.x = b.px; vx = 0; } if (vy < 0) vy *= .2; b.a += vx/b.r;
+      } else if (!free && b.on) b.a += vx/b.r; else if (!stack) b.a += b.vx*.25/b.r;
+      b.vx = clamp(vx, -9, 9); b.vy = clamp(vy, -9, 9);
+    }
+    for (let i = 0; i < hits.length; i += 4) { // zetknięte kule nie odskakują od siebie, tylko lekko się o siebie trą
+      const p = hits[i], q = hits[i + 1], nx = hits[i + 2], ny = hits[i + 3], rx = q.vx - p.vx, ry = q.vy - p.vy, sep = rx*nx + ry*ny; if (sep <= 0) continue;
+      const mp = held?.b === p ? 0 : 1/mass(p), mq = held?.b === q ? 0 : 1/mass(q), w = mp + mq; if (!w) continue;
+      const tx = -ny, ty = nx, slide = (rx*tx + ry*ty)*.04, jx = nx*sep + tx*slide, jy = ny*sep + ty*slide; p.vx += jx*mp/w; p.vy += jy*mp/w; q.vx -= jx*mq/w; q.vy -= jy*mq/w;
+    }
+  }
 }
-function reshape(p) { p.box = !p.box; p.a = p.box ? square(p.a) : p.a; if (p.box && p.ground) p.a = 0; if (hold) hold.set = 1; last = { box: p.box, r: clamp(p.r, 14, 60) }; crumbs(p.x, p.y, 8, 2); }
-const show = p => { sel = p; selT = 210; };
+function meet(p, q, nx, ny) { // zderzenie dwóch kul
+  const rel = ((p.vx - q.vx)*nx + (p.vy - q.vy)*ny)*SUB; if (rel < 6.5) return;
+  spray(p.x + nx*p.r, p.y + ny*p.r, Math.min(16, rel*1.2), 2.6); p.bang = Math.max(p.bang || 0, rel); q.bang = Math.max(q.bang || 0, rel);
+  // śnieg się nie odbija: pęd przechodzi na trafioną kulę w kierunku rzutu
+  cut(k => (k.up === p || k.up === q) && rel > 7 || (k.lo === p || k.lo === q) && rel > 9);
+  const ux = p.vx - q.vx, uy = p.vy - q.vy, M = mass(p) + mass(q), fp = mass(q)/M*.8, fq = mass(p)/M*.8 + .12;
+  p.to = [p.vx - ux*fp, p.vy - uy*fp*.6]; q.to = [q.vx + ux*fq, q.vy + uy*fq*.6]; const t = Math.abs(p.vx) > Math.abs(q.vx) ? q : p; if (Math.abs(ny) < .8) t.to[1] = Math.min(t.to[1], -.5);
+}
+function stacking() {
+  // Kula trzyma się na innej tylko wtedy, gdy leży blisko środka i nie jest od niej większa.
+  for (const u of balls) {
+    if (held?.b === u || u.on || bondOf(u)) continue; let best = null, bd = 9;
+    for (const l of balls) { if (l === u || held?.b === l || bonds.some(k => k.lo === l)) continue; const d = Math.hypot(u.x - l.x, u.y - l.y) - u.r - l.r; if (d < 1.2 && u.y < l.y && d < bd) { bd = d; best = l; } }
+    if (!best) { u.wait = 0; continue; }
+    const dx = u.x - best.x, dy = u.y - best.y, lean = Math.atan2(dx, -dy), rv = Math.hypot(u.vx - best.vx, u.vy - best.vy)*SUB;
+    if (u.r > best.r*1.1) { u.wait = (u.wait || 0) + 1; u.vx += (Math.sign(dx) || 1)*.02; best.vx -= (Math.sign(dx) || 1)*.03; if (u.wait === 8) cut(k => k.up === best); continue; }
+    if (Math.abs(lean) < .56 && rv < 4.5 && Math.abs(best.vx)*SUB < 1) { const R = (u.r + best.r)*.93, t = lean*.22; bonds.push({ lo: best, up: u, dx, dy, tx: Math.sin(t)*R, ty: -Math.cos(t)*R, strain: 0, age: 0 }); u.vx = best.vx; u.vy = 0; spray(u.x, u.y + u.r, 6, 1.2); }
+  }
+  for (const k of bonds) { k.age++; k.dx = mix(k.dx, k.tx, .12); k.dy = mix(k.dy, k.ty, .12); }
+  cut(k => { const bad = held?.b === k.lo || held?.b === k.up || k.up.bang > 7 || k.lo.bang > 9 || (k.age > 20 && k.strain > 4 + k.up.r*.12) || (k.up.on && k.age > 20); k.strain = 0; return bad; });
+  for (const b of [...balls]) { const v = b.bang || 0; b.bang = 0; if (b.hit > 7 && !(held?.b === b)) { spray(b.x, top(b.x), Math.min(22, b.hit*1.6), 2.8); dent(b, b.hit); } if (held?.b !== b && ((b.r < 21 && (v > 10 || (b.air && b.hit > 9))) || (v > 33 && b.r < 36))) crush(b, b.vx*SUB, b.vy*SUB); if (b.on) b.air = 0; }
+}
+function dent(b, v) { const got = take(b.x, b.r*Math.min(v, 16)*.5, b.r*.8); put(b.x - b.r*1.15, got/2, 12); put(b.x + b.r*1.15, got/2, 12); }
+function gather() { // ciągnięta po śniegu kula nabiera go na siebie i zostawia rowek
+  const h = held; if (!h?.b) return; const b = h.b; h.t++;
+  if (h.scoop && b.r < 15) { const got = take(h.scoop, 70, 26); b.r = Math.min(15, Math.sqrt(b.r*b.r + Math.max(got, 14)/PI)); }
+  const d = b.x - h.lx; h.lx = b.x; if (!b.on || Math.abs(d) < .15 || bonds.some(k => k.up === b)) return;
+  const wide = b.r*.55 + 5, x0 = Math.min(b.x, b.x - d) - wide, x1 = Math.max(b.x, b.x - d) + wide, big = maxR(), f = Math.min(.16, Math.abs(d)*.008), low = full()*.3; let v = 0;
+  for (let i = col(x0); i <= col(x1); i++) { const e = 1 - Math.abs(i*COL - b.x)/(wide + Math.abs(d) + 1); if (e <= 0) continue; const q = Math.max(0, ground[i] - low)*f*Math.min(1, e*1.8); ground[i] -= q; v += q*COL; }
+  const room = PI*(big*big - b.r*b.r), use = Math.min(room/1.7, v*.85); b.r = Math.sqrt(b.r*b.r + use*1.7/PI); put(b.x + Math.sign(d)*(b.r + 5), v - use, 9); // reszta zgarnia się przed kulę
+  if (Math.random() < Math.abs(d)*.09) spray(b.x + Math.sign(d)*b.r*.75, top(b.x + Math.sign(d)*b.r), 1, 1.5, d*.25);
+}
 
-// ---- mysz i palec ----
-const at = (x, y) => { for (let i = pieces.length - 1; i >= 0; i--) { const p = pieces[i]; if (Math.hypot(p.x - x, p.y - y) < reach(p, Math.atan2(y - p.y, x - p.x)) + 3) return p; } };
-const knobs = p => { const g = half(p) + 30; let x0 = p.x - g, x1 = p.x + g; if (x0 < 22) { x1 += 22 - x0; x0 = 22; } if (x1 > W - 22) { x0 -= x1 - W + 22; x1 = W - 22; } return [[x0, p.y, -1], [x1, p.y, 1], [p.x, Math.max(p.y - g, 22 - H), 0]]; };
-let last = { box: false, r: 26 }; // następny kawałek wzięty do góry ma ten sam kształt i wielkość
-let press = 0; // przytrzymany guzik wielkości
+// ===== opad: gęsty, gdy śniegu brakuje, potem coraz rzadszy, aż ustaje =====
+let rate = 1;
+function weather() {
+  if (tick % 20 === 0) { let s = 0; for (const h of ground) s += h; const lack = 1 - s/ground.length/full(); if (lack <= 0) rate = 0; else if (rate > 0 || lack > .1) rate = clamp(lack*4, .35, 1); }
+  const n = W/1000*1.15*rate; for (let i = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); i > 0; i--) { const z = Math.random()**1.6; flakes.push({ x: rand(-30, W + 30), y: -H - 6, z, r: .7 + z*1.75, v: .75 + z*1.25, p: rand(0, TAU), q: rand(.008, .022) }); }
+  let k = 0; for (const f of flakes) {
+    f.p += f.q; f.y += f.v; f.x += Math.sin(f.p)*.38*(.5 + f.z); let gone = false;
+    if (f.y > top(f.x) + 1) { gone = true; if (f.x > -5 && f.x < W + 5) put(clamp(f.x, 0, W), 13, 12); }
+    else if (f.z > .35) for (const b of balls) if (Math.abs(f.x - b.x) < b.r && f.y > b.y - b.r && f.y < b.y && (f.x - b.x)**2 + (f.y - b.y)**2 < b.r*b.r*.9) { gone = true; put(clamp(b.x + (Math.sign(f.x - b.x) || 1)*(b.r + 6), 0, W), 13, 12); break; }
+    if (!gone) flakes[k++] = f;
+  } flakes.length = k;
+  k = 0; for (const b of bits) { b.vy += .2; b.x += b.vx; b.y += b.vy; b.vx *= .99; if (b.y > top(b.x) && b.vy > 0) { if (b.m) put(clamp(b.x, 0, W), b.m, 14); } else bits[k++] = b; } bits.length = k;
+}
+function step() { tick++; physics(); stacking(); gather(); weather(); settle(); }
+
+// ===== mysz i palec =====
+const pick = (x, y, pad = 4) => { let best = null, bd = 1e9; for (const b of balls) { const d = Math.hypot(b.x - x, b.y - y) - b.r; if (d < pad && d < bd) { bd = d; best = b; } } return best; };
+const grabbable = (x, y) => pick(x, y) || y > top(x) - 5;
 cv.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button) return; try { cv.setPointerCapture(e.pointerId); } catch {}
-  const x = e.clientX, y = e.clientY - H; mouse = { x, y };
-  if (sel && selT > 0) { const k = knobs(sel).find(k => Math.hypot(k[0] - x, k[1] - y) < 22); if (k) { show(sel); if (k[2]) press = k[2]; else reshape(sel); return; } }
-  const p = at(x, y);
-  if (p) { hold = { p, old: 1, ox: p.x - x, oy: p.y - y, sx: x, sy: y, up: false, moved: false }; show(p); }
-  else if (y > top(x) - 6) { const q = mk(x, top(x) - 2, 5); hold = { p: q, ox: 0, oy: 0, sx: x, sy: y, up: false, moved: false, dig: x }; sel = null; }
+  const x = e.clientX, y = e.clientY - H, b = pick(x, y, e.pointerType === 'touch' ? 12 : 4); mouse = { x, y };
+  if (b) held = { b, ox: b.x - x, oy: b.y - y, lx: b.x, t: 0 };
+  else if (y > top(x) - 5) held = { wait: true, x, y };
+  cv.style.cursor = held ? 'grabbing' : '';
 });
-cv.addEventListener('pointermove', e => { if (!e.isPrimary) return; mouse = { x: e.clientX, y: e.clientY - H }; if (hold && !hold.moved && Math.hypot(mouse.x - hold.sx, mouse.y - hold.sy) > 5) { hold.moved = true; const p = hold.p; if (hold.old) { loose(p); pieces = pieces.filter(q => q !== p); } pieces.push(p); show(p); } });
-const drop = () => {
-  press = 0; if (!hold) return; const { p, moved, up, sn } = hold, v = Math.hypot(p.vx, p.vy); hold = null; if (!moved) return;
-  if (v > 11) { p.fly = 1; const k = Math.min(1, 26/v); p.vx *= k; p.vy *= k; return; }
-  if (up && sn) { p.x = sn.x; p.y = sn.y; p.a = sn.a; stick(p); } else { p.vx = clamp(p.vx, -4, 4); p.vy = clamp(p.vy, -4, 4); } show(p);
-};
-cv.addEventListener('pointerup', e => e.isPrimary && drop()); cv.addEventListener('pointercancel', e => e.isPrimary && drop());
-const keys = new Set();
-addEventListener('keydown', e => {
-  if (!e.key.startsWith('Arrow') && e.key !== 'Delete' && e.key !== 'Backspace') return; e.preventDefault();
-  const p = hold?.moved ? hold.p : sel; if (!p) return; show(p);
-  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { if (!e.repeat) reshape(p); } else if (e.key.startsWith('Arrow')) keys.add(e.key); else if (!hold) burst(p);
+cv.addEventListener('pointermove', e => {
+  if (!e.isPrimary) return; mouse = { x: e.clientX, y: e.clientY - H };
+  if (held?.wait) { if (Math.hypot(mouse.x - held.x, mouse.y - held.y) < 4) return; const x = held.x, b = mk(x, top(x) - 3, 5); balls.push(b); held = { b, ox: 0, oy: 0, lx: x, t: 0, scoop: x }; spray(x, top(x), 5, 1.6); }
+  else if (!held) cv.style.cursor = grabbable(mouse.x, mouse.y) ? 'grab' : '';
 });
-addEventListener('keyup', e => keys.delete(e.key)); addEventListener('blur', () => keys.clear());
+const drop = () => { if (held?.b) { const b = held.b; b.air = Math.hypot(b.vx, b.vy)*SUB > 7 ? 1 : 0; } held = null; cv.style.cursor = ''; };
+cv.addEventListener('pointerup', e => e.isPrimary && drop()); cv.addEventListener('pointercancel', e => e.isPrimary && drop()); addEventListener('blur', drop);
 
-// ---- ruch ----
-function carry() {
-  const p = hold.p, tx = mouse.x + hold.ox, ty = mouse.y + hold.oy, px = p.x, py = p.y, h = half(p);
-  if (hold.dig !== undefined && !hold.set) {
-    const lift = mouse.y < hold.sy - 26 && Math.abs(mouse.x - hold.sx) < 60, goal = lift ? last.r : 22; if (lift && !p.box && last.box) p.box = true;
-    if (p.r < goal) { const got = take(hold.dig, Math.min(PI*(goal*goal - p.r*p.r), 260 + goal*goal*.3), 34 + goal*1.5); p.r = Math.min(goal, Math.sqrt(p.r*p.r + Math.max(got, 40)/PI)); } else if (lift) hold.set = 1;
+// ===== wygląd śniegu =====
+// Mapa drobnych nierówności; każda kula jest z niej cieniowana piksel po pikselu, więc światło zostaje w miejscu, gdy kula się toczy.
+const NS = 256, bump = (() => {
+  const h = new Float32Array(NS*NS); for (const [cells, amp] of [[8, 1], [20, .62], [52, .42], [128, .3]]) { const g = Float32Array.from({ length: cells*cells }, Math.random), at = (x, y) => g[(y % cells)*cells + x % cells]; for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { const u = x/NS*cells, v = y/NS*cells, i = u | 0, j = v | 0, s = (q => q*q*(3 - 2*q))(u - i), t = (q => q*q*(3 - 2*q))(v - j); h[y*NS + x] += amp*mix(mix(at(i, j), at(i + 1, j), s), mix(at(i, j + 1), at(i + 1, j + 1), s), t); } }
+  const dx = new Float32Array(NS*NS), dy = new Float32Array(NS*NS); for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { dx[y*NS + x] = h[y*NS + (x + 1 & 255)] - h[y*NS + (x - 1 & 255)]; dy[y*NS + x] = h[(y + 1 & 255)*NS + x] - h[(y - 1 & 255)*NS + x]; } return { h, dx, dy };
+})();
+const ramp = (() => { const s = [[0, 118, 126, 146], [.22, 152, 161, 181], [.45, 199, 206, 220], [.68, 233, 237, 244], [.86, 249, 250, 253], [1, 255, 255, 255]], o = new Uint8Array(256*3); for (let i = 0; i < 256; i++) { const t = i/255, k = Math.max(1, s.findIndex(q => q[0] >= t)), a = s[k - 1], b = s[k], f = (t - a[0])/(b[0] - a[0]); for (let j = 0; j < 3; j++) o[i*3 + j] = mix(a[j + 1], b[j + 1], f); } return o; })();
+const LX = -.42, LY = -.66, LZ = .62;
+function paint(b) {
+  if (b.img && Math.abs(b.ia - b.a)*b.r < .4 && Math.abs(b.ir - b.r) < .2) return; const R = b.r*D, S = Math.ceil(R*2.08) + 4; if (!b.img || b.img.width < S || b.img.width > S + 40) { b.img = document.createElement('canvas'); b.img.width = b.img.height = S + 14; b.ctx = b.img.getContext('2d'); b.data = b.ctx.createImageData(S + 14, S + 14); }
+  b.ia = b.a; b.ir = b.r; const n = b.img.width, o = n/2, d = b.data.data, ca = Math.cos(b.a), sa = Math.sin(b.a), k = 1/D, off = b.seed; let p = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, p += 4) {
+    const X = x + .5 - o, Y = y + .5 - o, q = Math.sqrt(X*X + Y*Y); if (q > R*1.035 + 1) { d[p + 3] = 0; continue; }
+    const u = (X*ca + Y*sa)*k, v = (Y*ca - X*sa)*k, i1 = ((v + off + 512) & 255)*NS + ((u + off + 512) & 255), i2 = ((v*.36 + off*2 + 512) & 255)*NS + ((u*.36 + 512) & 255);
+    const edge = R*(.988 + (bump.h[i2] - 1.17)*.03), al = edge - q + .5; if (al <= 0) { d[p + 3] = 0; continue; }
+    const gx = bump.dx[i1]*.42 + bump.dx[i2]*.8, gy = bump.dy[i1]*.42 + bump.dy[i2]*.8, nx0 = X/R, ny0 = Y/R, nz = Math.sqrt(Math.max(.02, 1 - nx0*nx0 - ny0*ny0)), nx = nx0 - (gx*ca - gy*sa), ny = ny0 - (gx*sa + gy*ca), l = 1/Math.sqrt(nx*nx + ny*ny + nz*nz);
+    let t = ((nx*LX + ny*LY + nz*LZ)*l + .42)/1.3; t = t < 0 ? 0 : t > 1 ? 1 : t; t = 1 - (1 - t)**1.75; if (ny0 > .55) t += (ny0 - .55)*.2; const c3 = Math.min(255, t*255 | 0)*3; // od dołu odbija się światło ze śniegu
+    d[p] = ramp[c3]; d[p + 1] = ramp[c3 + 1]; d[p + 2] = ramp[c3 + 2]; d[p + 3] = al >= 1 ? 255 : al*255;
   }
-  hold.ox *= .9; hold.oy *= .9;
-  hold.up = ty < restY(p) - (hold.up ? 6 : 16 + h*.5); hold.sn = null;
-  p.x = clamp(p.x + (tx - p.x)*.45, Math.min(h, W/2), Math.max(W - h, W/2));
-  if (hold.up) { p.y = Math.max(p.y + (ty - p.y)*.45, h - H); p.y = Math.min(p.y, restY(p)); if (Math.hypot(p.x - px, p.y - py) < 9) hold.sn = snap(p, 22); if (p.box) p.a += square((hold.sn ? hold.sn.a : 0) - p.a)*.3; }
-  else { // toczenie: kula zbiera śnieg, po którym jedzie
-    const d = p.x - px; if (!p.box) p.a += d/p.r; else p.a -= square(p.a)*.3;
-    if (!p.box && Math.abs(d) > .3 && p.r < maxR()) { const a = col(Math.min(px, p.x) - p.r*.25), b = col(Math.max(px, p.x) + p.r*.25); let v = 0; const f = Math.min(.25, Math.abs(d)*.011); for (let i = a; i <= b; i++) { const q = Math.max(0, ground[i] - MIN)*f; ground[i] -= q; v += q*COL; } p.r = Math.min(maxR(), Math.sqrt(p.r*p.r + v/PI)); if (Math.random() < .5) crumbs(p.x - Math.sign(d)*p.r*.5, top(p.x) - 2, 1, 1.6); }
-    p.y += (restY(p) - p.y)*.5;
-  }
-  p.vx = p.vx*.5 + (p.x - px)*.5; p.vy = p.vy*.5 + (p.y - py)*.5;
+  b.ctx.putImageData(b.data, 0, 0);
 }
-function strike(p, q) { // rzucona kula trafia w coś
-  const vx = p.vx, vy = p.vy, f = clamp(p.r/q.r, .3, 1.6); burst(p, vx, vy); loose(q);
-  if (q.r < p.r*1.15 || q.r < 20) burst(q, vx, vy); else { q.vx = vx*.45*f; q.vy = -2 - Math.abs(vx)*.12*f; q.hop = 14; }
-}
-function move(p) {
-  if (p.hop) p.hop--; p.vy += .5; p.x += p.vx; p.y += p.vy; const h = half(p);
-  if (p.x < h || p.x > W - h) { p.x = clamp(p.x, h, Math.max(h, W - h)); if (p.fly && Math.abs(p.vx) > 9) return burst(p, -p.vx, p.vy); p.vx *= -.3; }
-  if (!p.hop) for (const q of pieces) if (q !== p && q.still) {
-    const t = touch(p, q); if (t.gap > 0) continue; if (p.fly) return strike(p, q);
-    if (Math.abs(norm(t.dir + PI/2)) < 1) { p.x = t.x; p.y = t.y; p.a = t.a; return stick(p); }
-    p.x = t.x; p.vx = p.vx*.3 + Math.sign(t.x - q.x)*.5;
-  }
-  const y = restY(p);
-  if (p.y >= y) {
-    if (p.fly && p.r < 34) return burst(p, p.vx, -p.vy*.3); p.fly = 0; p.y = y;
-    if (p.vy > 5) crumbs(p.x, y + h, Math.min(16, p.vy*1.2), 2.4); p.vy = 0;
-    if (p.box) { p.vx *= .6; p.a -= square(p.a)*.35; } else { p.vx *= .955; p.a += p.vx/p.r; }
-    if (Math.abs(p.vx) < .25 && (!p.box || Math.abs(square(p.a)) < .02)) { if (p.box) p.a = 0; stick(p); }
-  }
-}
-function step() {
-  if (hold?.moved) carry();
-  const d = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0) || press, tgt = hold?.moved ? hold.p : sel; if (d && tgt) { resize(tgt, d*.55); show(tgt); }
-  if (selT > 0 && !hold) selT--;
-  for (const p of [...pieces]) if (!p.still && p !== hold?.p) move(p);
-  for (const g of groups()) { // całość stoi na ziemi albo spada
-    const feet = g.filter(p => p.ground); if (!feet.length) { for (const p of g) loose(p); continue; }
-    let m = Infinity; for (const p of feet) m = Math.min(m, restY(p) - p.y); m = clamp(m, -.6, 2.5); if (Math.abs(m) > .05) for (const p of g) p.y += m;
-  }
-  bits = bits.filter(b => { b.vy += .22; b.x += b.vx; b.y += b.vy; if (b.y > top(b.x) && b.vy > 0) { if (b.m) put(clamp(b.x, 0, W), b.m, 4); return false; } return b.y < 50; });
-  snowfall(); level();
-}
-// Pada, aż uzbiera się warstwa. Potem przestaje i wraca dopiero, gdy śniegu ubędzie.
-let calmF = 0;
-function snowfall() {
-  if (++calmF % 30 === 0) { const avg = ground.reduce((a, b) => a + b, 0)/N(); if (avg > full()) falling = false; else if (avg < full()*.86) falling = true; }
-  if (falling) { const n = W/1000*1.5; for (let i = 0; i < Math.floor(n) + (Math.random() < n % 1); i++) { const z = Math.random(); flakes.push({ x: rand(-40, W + 40), y: -H - 8, r: 1.1 + z*z*2.7, v: 1.1 + z*1.5, p: rand(0, TAU) }); } }
-  flakes = flakes.filter(f => {
-    f.p += .02; f.y += f.v; f.x += Math.sin(f.p)*.45;
-    if (f.y > top(f.x)) { if (f.x > 0 && f.x < W) put(f.x, 9 + f.r*7, 3); return false; }
-    if (f.r > 1.6) for (const p of pieces) if (p.still && Math.abs(f.x - p.x) < half(p) && f.y > p.y - p.r*1.3 && f.y < p.y) { const dx = f.x - p.x, dy = f.y - p.y; if (Math.hypot(dx, dy) < reach(p, Math.atan2(dy, dx))) { if (p.dots.length < 26) { const k = Math.cos(-p.a), s = Math.sin(-p.a); p.dots.push([(dx*k - dy*s)/p.r, (dx*s + dy*k)/p.r, f.r]); } else put(p.x + Math.sign(dx || 1)*(half(p) + 8), 9 + f.r*7, 3); return false; } }
-    return true;
-  });
-}
-
-// ---- rysowanie ----
-const grain = (() => { const k = document.createElement('canvas'); k.width = k.height = 640; const x = k.getContext('2d'); for (let i = 0; i < 7000; i++) { x.fillStyle = Math.random() < .55 ? `rgba(120,126,136,${rand(.05, .2)})` : `rgba(255,255,255,${rand(.4, .9)})`; x.beginPath(); x.arc(rand(2, 638), rand(2, 638), rand(.4, 1.5), 0, TAU); x.fill(); } return c.createPattern(k, 'repeat'); })();
-function shape(p, r) {
-  const n = 72, h = r*HALF, q = h*.26; c.beginPath();
-  if (!p.box) for (let i = 0; i < n; i++) { const a = i/n*TAU, d = r*(1 + .006*Math.sin(a*3 + p.seed) + .004*Math.sin(a*7 + p.seed*2)); c.lineTo(Math.cos(a)*d, Math.sin(a)*d); }
-  else c.roundRect(-h, -h, h*2, h*2, q);
-  c.closePath();
-}
-function drawPiece(p, x = p.x, y = p.y, a = p.a) {
-  const r = p.r, k = Math.cos(-a), s = Math.sin(-a), rot = (u, v) => [u*k - v*s, u*s + v*k]; c.save(); c.translate(x, y); c.rotate(a); shape(p, r);
-  const [lx, ly] = rot(-r*.38, -r*.48), g = c.createRadialGradient(lx, ly, r*.1, lx*.45, ly*.45, r*(p.box ? 1.32 : 1.13)); g.addColorStop(0, '#fff'); g.addColorStop(.5, '#f6f7f9'); g.addColorStop(.82, '#dcdfe5'); g.addColorStop(1, '#b4b9c3');
-  c.fillStyle = g; c.fill(); c.fillStyle = grain; c.fill(); if (p.box) { c.strokeStyle = 'rgba(140,147,160,.55)'; c.lineWidth = 1.2; c.stroke(); }
-  c.fillStyle = '#fff'; for (const d of p.dots) { c.beginPath(); c.arc(d[0]*r, d[1]*r, d[2], 0, TAU); c.fill(); }
-  c.restore();
-}
+const tile = (() => { const k = document.createElement('canvas'); k.width = k.height = NS*2; const x = k.getContext('2d'), im = x.createImageData(NS*2, NS*2); for (let i = 0; i < NS*NS*4; i++) { const X = i % (NS*2), Y = i/(NS*2) | 0, a = (Y & 255)*NS + (X & 255), b = ((Y >> 1) & 255)*NS + ((X >> 1) & 255), t = clamp(.98 - (bump.dx[a]*LX + bump.dy[a]*LY)*.5 - (bump.dx[b]*LX + bump.dy[b]*LY)*.55, 0, 1), q = (t*255 | 0)*3; im.data[i*4] = ramp[q]; im.data[i*4 + 1] = ramp[q + 1]; im.data[i*4 + 2] = ramp[q + 2]; im.data[i*4 + 3] = 255; } x.putImageData(im, 0, 0); return c.createPattern(k, 'repeat'); })();
+const fade = (() => { const k = document.createElement('canvas'); k.width = 1; k.height = 64; const x = k.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgba(112,122,148,1)'); g.addColorStop(1, 'rgba(112,122,148,0)'); x.fillStyle = g; x.fillRect(0, 0, 1, 64); return k; })();
+const dot = (() => { const k = document.createElement('canvas'); k.width = k.height = 32; const x = k.getContext('2d'), g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(.45, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); return k; })();
+const blob = (x, y, rx, ry, a) => { c.save(); c.translate(x, y); c.scale(rx, ry); const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(84,94,120,${a})`); g.addColorStop(.5, `rgba(84,94,120,${a*.55})`); g.addColorStop(1, 'rgba(84,94,120,0)'); c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore(); };
 function draw() {
-  c.setTransform(D, 0, 0, D, 0, 0); c.fillStyle = '#202226'; c.fillRect(0, 0, W, H); c.translate(0, H);
-  c.fillStyle = '#fff'; for (const f of flakes) { c.globalAlpha = clamp(.35 + f.r*.2, 0, 1); c.beginPath(); c.arc(f.x, f.y, f.r, 0, TAU); c.fill(); } c.globalAlpha = 1;
-  for (const p of pieces) if (p !== hold?.p) drawPiece(p);
-  const hp = hold?.moved && hold.p; if (hp && !hold.up) drawPiece(hp);
+  c.setTransform(D, 0, 0, D, 0, 0); c.globalAlpha = 1; c.fillStyle = BACK; c.fillRect(0, 0, W, H); c.translate(0, H);
+  const snowing = near => { for (const f of flakes) if (f.z > .55 === near) { c.globalAlpha = .4 + f.z*.6; const r = f.r*1.35; c.drawImage(dot, f.x - r, f.y - r, r*2, r*2); } c.globalAlpha = 1; };
+  snowing(false);
+  for (const b of [...balls].sort((p, q) => (p === held?.b) - (q === held?.b) || q.y - p.y)) { paint(b); const s = b.img.width/D; c.drawImage(b.img, b.x - s/2, b.y - s/2, s, s); // cień kuli leżącej wyżej
+    for (const k of bonds) if (k.lo === b) { c.save(); c.beginPath(); c.arc(b.x, b.y, b.r*.985, 0, TAU); c.clip(); blob(k.up.x + k.up.r*.12, k.up.y + k.up.r*.97, k.up.r*.95, k.up.r*.36, .62); c.restore(); } }
   // ziemia
-  const y0 = -Math.max(...ground), g = c.createLinearGradient(0, y0, 0, 0); g.addColorStop(0, '#fff'); g.addColorStop(.35, '#f1f3f6'); g.addColorStop(1, '#ccd1d9');
-  c.beginPath(); c.moveTo(-5, 5); for (let i = 0; i < N(); i++) c.lineTo(i*COL, -ground[i]); c.lineTo(W + 5, 5); c.closePath(); c.fillStyle = g; c.fill(); c.fillStyle = grain; c.fill();
-  c.save(); c.clip(); for (const p of pieces) if (p.ground || (p === hp && !hold.up)) { const h = half(p), y = p.y + h - 2; c.save(); c.translate(p.x + h*.12, y); c.scale(1, .2); const s = c.createRadialGradient(0, 0, h*.2, 0, 0, h*1.15); s.addColorStop(0, 'rgba(90,98,114,.34)'); s.addColorStop(1, 'rgba(90,98,114,0)'); c.fillStyle = s; c.beginPath(); c.arc(0, 0, h*1.15, 0, TAU); c.fill(); c.restore(); } c.restore();
-  if (hp && hold.up) { const t = hold.sn; t ? drawPiece(hp, t.x, t.y, hp.a) : drawPiece(hp); }
-  c.fillStyle = '#fff'; for (const b of bits) { c.beginPath(); c.arc(b.x, b.y, b.r, 0, TAU); c.fill(); }
-  if (sel && selT > 0 && !hold) { // strzałki przy ostatnio ruszonym kawałku, same znikają
-    c.globalAlpha = Math.min(1, selT/40); c.lineWidth = 2.5; c.lineCap = c.lineJoin = 'round';
-    for (const [x, y, d] of knobs(sel)) { c.fillStyle = '#3a3d44'; c.beginPath(); c.arc(x, y, 17, 0, TAU); c.fill(); c.strokeStyle = '#fff'; c.beginPath(); if (d) { c.moveTo(x - d*3, y - 6); c.lineTo(x + d*3.5, y); c.lineTo(x - d*3, y + 6); } else if (sel.box) c.arc(x, y, 6.5, 0, TAU); else c.roundRect(x - 6, y - 6, 12, 12, 2); c.stroke(); }
-    c.globalAlpha = 1;
-  }
+  let hi = 0; for (const h of ground) if (h > hi) hi = h;
+  c.save(); c.beginPath(); c.moveTo(-4, 4); c.lineTo(-4, -ground[0]); for (let i = 0; i < ground.length - 1; i++) c.quadraticCurveTo(i*COL, -ground[i], (i + .5)*COL, -(ground[i] + ground[i + 1])/2); c.lineTo(W + 4, 4); c.closePath(); c.fillStyle = tile; c.fill(); c.clip();
+  for (let i = 0; i < ground.length; i += 2) { const G = k => ground[clamp(i + k, 0, ground.length - 1)], s = (G(-4) + G(-8) + G(-13) - G(4) - G(8) - G(13))/(50*COL), a = clamp(.03 + s*.7, 0, .55); if (a > .01) { c.globalAlpha = a; c.drawImage(fade, i*COL, -ground[i] - 2, COL*2, 46); } } c.globalAlpha = 1;
+  const g = c.createLinearGradient(0, -hi*.9, 0, 0); g.addColorStop(0, 'rgba(120,130,156,0)'); g.addColorStop(1, 'rgba(120,130,156,.26)'); c.fillStyle = g; c.fillRect(0, -hi, W, hi);
+  for (const b of balls) { const y = top(b.x), up = clamp((y - b.y - b.r*.8)/160, 0, 1); blob(b.x + b.r*(.16 + up*.5), y + 3 + b.r*.05, b.r*(1.05 + up*.5), b.r*.34 + 3, .6*(1 - up)); }
+  c.restore();
+  for (const b of bits) { const r = b.r*1.2; c.drawImage(dot, b.x - r, b.y - r, r*2, r*2); }
+  snowing(true);
 }
 
-// ---- start ----
+// ===== start =====
 function fit() {
-  W = innerWidth; H = innerHeight; D = Math.min(2, devicePixelRatio || 1); cv.width = W*D; cv.height = H*D;
-  const n = Math.ceil(W/COL) + 2, old = ground, base = full()*.5; ground = Array.from({ length: n }, (_, i) => old[i] ?? (old.length ? old.at(-1) : base + Math.sin(i*.021)*7 + Math.sin(i*.008 + 1)*9));
-  for (const p of pieces) if (p.x > W - half(p)) { loose(p); p.x = Math.max(half(p), W - half(p)); }
+  const old = ground, first = !W; W = innerWidth; H = innerHeight; D = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(W*D); cv.height = Math.round(H*D);
+  const n = Math.ceil(W/COL) + 2, base = full()*.62; ground = Float32Array.from({ length: n }, (_, i) => first && old.length < 3 ? base + Math.sin(i*.016 + 2)*base*.16 + Math.sin(i*.041)*base*.07 : old[Math.min(i, old.length - 1)]);
+  for (const b of balls) { b.x = clamp(b.x, b.r, Math.max(b.r, W - b.r)); b.img = null; }
 }
 function start(s) {
-  if (s?.v === 2) { ground = s.g; pieces = s.p.map(q => ({ ...mk(q.x, q.y, q.r), a: q.a, box: q.box, still: q.still })); }
-  fit(); addEventListener('resize', fit);
-  if (pieces.length) for (const p of pieces) if (p.still) stick(p);
-  if (!s) for (let i = 0; i < 620; i++) snowfall(), i % 3 || level();
-  let last = performance.now(), acc = 0; const loop = now => { acc = Math.min(acc + now - last, 60); last = now; while (acc >= 16.6) { step(); acc -= 16.667; } draw(); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
-  window.claude?.hot?.snapshot(() => ({ v: 2, g: ground.map(Math.round), p: pieces.map(({ x, y, r, a, box, still }) => ({ x, y, r, a, box, still })) }));
+  if (s?.v === 3) { ground = Float32Array.from(s.g); balls = s.b.map(([x, y, r, a]) => ({ ...mk(x, y, r), a })); }
+  fit(); addEventListener('resize', fit); if (!s) for (let i = 0; i < 480; i++) { tick++; weather(); settle(); }
+  let last = performance.now(), acc = 0; const loop = now => { requestAnimationFrame(loop); acc = Math.min(acc + now - last, 60); last = now; while (acc >= 16.6) { step(); acc -= 16.667; } draw(); }; requestAnimationFrame(loop);
+  window.claude?.hot?.snapshot(() => ({ v: 3, g: Array.from(ground, Math.round), b: balls.map(b => [b.x, b.y, b.r, b.a]) }));
 }
-window.snow = { get s() { return { pieces, flakes, falling, H, avg: ground.reduce((a, b) => a + b, 0)/N(), full: full() }; }, top };
-if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d?.v ? d : null)); else start(window.claude?.hot?.data);
+window.snow = { get s() { return { balls, bonds, flakes, rate, H, W, held }; }, top, step, draw, avg: () => ground.reduce((a, b) => a + b, 0)/ground.length, full };
+if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d?.v === 3 ? d : null)); else start(window.claude?.hot?.data);
 }
 </script></body></html>
