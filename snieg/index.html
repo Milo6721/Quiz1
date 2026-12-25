@@ -1,25 +1,25 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8">
 <title>Śniegowe podwórko</title>
-<meta name="claude:search" content="A quiet snow toy on one plain dark screen. Snow falls, piles up and stops. Press on the snow to scoop a snowball, drag it along to make it grow, stack balls into a snowman, or let go mid-swing to throw. No menus, only white snow. Also: snowman builder, snow sandbox, snowball physics, bałwan, śnieżki.">
+<meta name="claude:search" content="A quiet snow toy on one plain dark screen. Snow falls, piles up and stops. Sweep the pointer through the snow to roll a snowball, keep rolling to make it grow, stack balls into a snowman that gets a face and a scarf, or throw them. No menus. Also: snowman builder, snow sandbox, snowball physics, bałwan, śnieżki.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:dark}
 html,body{height:100%;margin:0;overflow:hidden;background:#262624}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 </style></head><body>
-<canvas id="snow" aria-label="Śnieg. Naciśnij i przeciągnij, żeby utoczyć kulę. Połóż mniejszą na większej, a powstanie bałwan."></canvas>
+<canvas id="snow" aria-label="Śnieg. Przesuwaj kursor po śniegu, żeby utoczyć kulę. Złap ją i połóż na większej, a powstanie bałwan."></canvas>
 <script>
 {
 const cv = document.getElementById('snow'), c = cv.getContext('2d');
 const PI = Math.PI, TAU = PI*2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random()*(b - a), mix = (a, b, t) => a + (b - a)*t;
-const COL = 3, FLOOR = 3, SUB = 4, GRAV = .52, LAYER = 14, BACK = '#262624';
-let W = 0, H = 0, D = 1, ground = new Float32Array(2), balls = [], bonds = [], bits = [], flakes = [], held = null, mouse = { x: -99, y: 99 }, tick = 0;
+const COL = 3, FLOOR = 3, SUB = 4, GRAV = .52, LAYER = 14, SMASH = 10, BACK = '#262624';
+let W = 0, H = 0, D = 1, ground = new Float32Array(2), balls = [], bonds = [], bits = [], flakes = [], held = null, pushed = null, way = 1, mouse = { x: -999, y: 999 }, hand = null, swept = 0, tick = 0;
 // Oś y idzie w dół, a 0 to dolna krawędź ekranu.
 
 // ===== warstwa śniegu =====
 const col = x => clamp(Math.round(x/COL), 0, ground.length - 1), top = x => -ground[col(x)];
-const full = () => clamp(H*.125, 56, 100), maxR = () => Math.max(50, Math.min(W*.36, H*.27));
+const full = () => clamp(H*.125, 56, 100), maxR = () => clamp(Math.min(W*.25, H*.18), 50, 150);
 function put(x, area, reach = 9) { const n = Math.ceil(reach/COL), i = col(x); let s = 0; for (let k = -n; k <= n; k++) s += 1 - (k/(n + 1))**2; for (let k = -n; k <= n; k++) ground[clamp(i + k < 0 ? -i - k : i + k >= ground.length ? 2*ground.length - 2 - i - k : i + k, 0, ground.length - 1)] += area/COL*(1 - (k/(n + 1))**2)/s; }
 function take(x, area, reach) {
   const n = Math.ceil(reach/COL), i = col(x), w = []; let sum = 0;
@@ -34,21 +34,22 @@ function settle() { // za strome zbocze się osypuje, drobne nierówności wygł
   }
   let a = g[0]; for (let i = 1; i < n - 1; i++) { const b = g[i], q = a + g[i + 1] - 2*b; if (Math.abs(q) > .35) g[i] += q*.05; a = b; }
 }
-function spray(x, y, n, v, vx = 0, r = 2) { for (let i = 0; i < n && bits.length < 600; i++) { const a = rand(-PI, 0), s = rand(.25, 1)*v; bits.push({ x: x + rand(-3, 3), y: y - rand(0, 3), vx: Math.cos(a)*s + vx*rand(.4, 1), vy: Math.sin(a)*s, r: rand(.45, 1)*r, m: 0 }); } }
+function spray(x, y, n, v, vx = 0, r = 2) { for (let i = 0; i < n && bits.length < 600; i++) { const a = rand(-PI, 0), s = rand(.25, 1)*v; bits.push({ x: x + rand(-3, 3), y: y - rand(0, 3), vx: Math.cos(a)*s + vx*rand(.4, 1), vy: Math.sin(a)*s, r: rand(.35, 1)*r, m: 0, s: Math.random()*12 | 0 }); } }
 
 // ===== kule =====
 const mass = b => b.r*b.r;
-const mk = (x, y, r) => ({ x, y, r, a: rand(0, TAU), vx: 0, vy: 0, px: x, py: y, on: false, seed: rand(0, 200) | 0, air: 0 });
+const mk = (x, y, r) => ({ x, y, r, a: rand(0, TAU), vx: 0, vy: 0, px: x, py: y, on: false, air: 0, face: 0, gx: 0, gy: 0 });
+const carried = b => !!held?.b && b !== held.b && chain(b).includes(held.b);
 const bondOf = b => bonds.find(k => k.up === b), cut = f => { bonds = bonds.filter(k => !f(k)); };
 function crush(b, vx = 0, vy = 0) { // rozbita kula oddaje cały swój śnieg
-  balls = balls.filter(q => q !== b); cut(k => k.up === b || k.lo === b); if (held?.b === b) held = null;
-  const n = clamp(b.r*1.3 | 0, 9, 60), m = PI*b.r*b.r*.6/n; for (let i = 0; i < n; i++) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*b.r, s = rand(.5, 3.2); bits.push({ x: b.x + Math.cos(a)*d, y: b.y + Math.sin(a)*d, vx: Math.cos(a)*s + vx*.3, vy: Math.sin(a)*s + vy*.25 - 1, r: rand(1.4, 3 + b.r*.07), m }); }
+  balls = balls.filter(q => q !== b); cut(k => k.up === b || k.lo === b); if (held?.b === b) held = null; if (pushed === b) pushed = null;
+  const n = clamp(b.r*1.3 | 0, 9, 95), m = Math.min(PI*b.r*b.r*.6, 2600 + b.r*40)/n; for (let i = 0; i < n; i++) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*b.r, s = rand(.5, 3.2); bits.push({ x: b.x + Math.cos(a)*d, y: b.y + Math.sin(a)*d, vx: Math.cos(a)*s + vx*.3, vy: Math.sin(a)*s + vy*.25 - 1, r: rand(1.2, 2.6 + b.r*.05), m, s: Math.random()*12 | 0 }); }
 }
 function under(b) { // najgłębszy punkt kuli względem śniegu
   const sink = Math.min(b.r*(held?.b === b ? .2 : .13), 13); let deep = -1e9, nx = 0; for (let k = -4; k <= 4; k++) { const q = k*.2, x = b.x + Math.sin(q)*b.r, d = b.y + Math.cos(q)*b.r - sink - top(x); if (d > deep) { deep = d; nx = -Math.sin(q); } } return [deep, nx];
 }
 function physics() {
-  const g = GRAV/SUB/SUB, order = balls;
+  const g = GRAV/SUB/SUB, order = balls; for (const k of bonds) k.lift = carried(k.up);
   for (const b of order) { b.on = false; b.hit = 0; }
   for (let s = 0; s < SUB; s++) {
     const hits = [];
@@ -56,11 +57,12 @@ function physics() {
       b.px = b.x; b.py = b.y;
       if (held?.b === b) { const tx = mouse.x + held.ox; let ty = mouse.y + held.oy; const rest = top(b.x) - b.r + Math.min(b.r*.13, 13); if (ty >= rest) held.low = true; else if (ty < rest - b.r*.4 - 20) held.low = false; if (held.low) ty = rest + 8; let vx = (tx - b.x)*.11, vy = (ty - b.y)*.11; const v = Math.hypot(vx, vy), m = 34/SUB; if (v > m) { vx *= m/v; vy *= m/v; } b.vx = mix(b.vx, vx, .42); b.vy = mix(b.vy, vy, .42); }
       else b.vy += g;
+      if (pushed === b) { const o = (mouse.x - b.x)*way + b.r + 3; if (o > 0) b.vx = mix(b.vx, clamp(way*o*.11, -7, 7), .42); } // kursor pcha kulę przed sobą
       b.x += b.vx; b.y += b.vy;
     }
     for (let it = 0; it < 4; it++) {
       for (const k of bonds) { // docisk jednej kuli na drugiej
-        const ex = k.up.x - k.lo.x - k.dx, ey = k.up.y - k.lo.y - k.dy, mu = 1/mass(k.up), ml = 1/mass(k.lo), w = mu + ml; k.strain = Math.max(k.strain, Math.hypot(ex, ey));
+        const ex = k.up.x - k.lo.x - k.dx, ey = k.up.y - k.lo.y - k.dy, mu = 1/mass(k.up), ml = k.lift ? 0 : 1/mass(k.lo), w = mu + ml; k.strain = Math.max(k.strain, Math.hypot(ex, ey));
         k.up.x -= ex*mu/w; k.up.y -= ey*mu/w; k.lo.x += ex*ml/w; k.lo.y += ey*ml/w;
       }
       for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) {
@@ -70,7 +72,7 @@ function physics() {
       }
       for (const b of order) {
         const [deep, nx] = under(b); if (deep > 0) { if (!b.on) b.hit = Math.max(b.hit, b.vy*SUB); b.on = true; b.y -= deep; if (held?.b !== b) b.x += nx*deep*.35; }
-        if (b.x < b.r) b.x = b.r; else if (b.x > W - b.r) b.x = W - b.r; if (b.y < b.r - H && held?.b === b) b.y = b.r - H;
+        if (b.x < b.r || b.x > W - b.r) { if (!b.on && pushed !== b && Math.abs(b.vx)*SUB > SMASH + 2) b.hit = SMASH + 1; b.x = b.x < b.r ? b.r : W - b.r; } if (b.y < b.r - H && held?.b === b) b.y = b.r - H;
       }
     }
     for (const b of order) {
@@ -91,51 +93,86 @@ function physics() {
 }
 function meet(p, q, nx, ny) { // zderzenie dwóch kul
   const rel = ((p.vx - q.vx)*nx + (p.vy - q.vy)*ny)*SUB; if (rel < 6.5) return;
-  spray(p.x + nx*p.r, p.y + ny*p.r, Math.min(16, rel*1.2), 2.6); p.bang = Math.max(p.bang || 0, rel); q.bang = Math.max(q.bang || 0, rel);
+  spray(p.x + nx*p.r, p.y + ny*p.r, Math.min(16, rel*1.2), 2.6); p.bang = Math.max(p.bang || 0, rel); q.bang = Math.max(q.bang || 0, rel); if (rel > SMASH && held?.b !== p && held?.b !== q && !carried(p) && !carried(q)) p.smash = q.smash = true;
   // śnieg się nie odbija: pęd przechodzi na trafioną kulę w kierunku rzutu
   cut(k => (k.up === p || k.up === q) && rel > 7 || (k.lo === p || k.lo === q) && rel > 9);
   const ux = p.vx - q.vx, uy = p.vy - q.vy, M = mass(p) + mass(q), fp = mass(q)/M*.8, fq = mass(p)/M*.8 + .12;
   p.to = [p.vx - ux*fp, p.vy - uy*fp*.6]; q.to = [q.vx + ux*fq, q.vy + uy*fq*.6]; const t = Math.abs(p.vx) > Math.abs(q.vx) ? q : p; if (Math.abs(ny) < .8) t.to[1] = Math.min(t.to[1], -.5);
 }
+const chain = b => { const l = [b]; for (let k; k = bonds.find(q => q.lo === l.at(-1)); ) l.push(k.up); for (let k; k = bondOf(l[0]); ) l.unshift(k.lo); return l; };
+function collapse(l) { for (const b of l) { if (b.face) fling(b, l[l.indexOf(b) - 1]); crush(b, b.vx*SUB, 0); } }
 function stacking() {
-  // Kula trzyma się na innej tylko wtedy, gdy leży blisko środka i nie jest od niej większa.
-  for (const u of balls) {
-    if (held?.b === u || u.on || bondOf(u)) continue; let best = null, bd = 9;
+  // Kula położona na innej zostaje na niej, chwilę się kiwa i siada na środku.
+  for (const u of [...balls]) {
+    if (held?.b === u || u.on || bondOf(u) || !balls.includes(u)) continue; let best = null, bd = 9;
     for (const l of balls) { if (l === u || held?.b === l || bonds.some(k => k.lo === l)) continue; const d = Math.hypot(u.x - l.x, u.y - l.y) - u.r - l.r; if (d < 1.2 && u.y < l.y && d < bd) { bd = d; best = l; } }
-    if (!best) { u.wait = 0; continue; }
+    if (!best) continue;
     const dx = u.x - best.x, dy = u.y - best.y, lean = Math.atan2(dx, -dy), rv = Math.hypot(u.vx - best.vx, u.vy - best.vy)*SUB;
-    if (u.r > best.r*1.1) { u.wait = (u.wait || 0) + 1; u.vx += (Math.sign(dx) || 1)*.02; best.vx -= (Math.sign(dx) || 1)*.03; if (u.wait === 8) cut(k => k.up === best); continue; }
-    if (Math.abs(lean) < .56 && rv < 4.5 && Math.abs(best.vx)*SUB < 1) { const R = (u.r + best.r)*.93, t = lean*.22; bonds.push({ lo: best, up: u, dx, dy, tx: Math.sin(t)*R, ty: -Math.cos(t)*R, strain: 0, age: 0 }); u.vx = best.vx; u.vy = 0; spray(u.x, u.y + u.r, 6, 1.2); }
+    if (Math.abs(lean) < .85 && rv < 6 && Math.abs(best.vx)*SUB < 1.2) { bonds.push({ lo: best, up: u, dx, dy, lean, spin: 0, R: Math.hypot(dx, dy), strain: 0, age: 0 }); u.vx = best.vx; u.vy = 0; spray(u.x, u.y + u.r, 6, 1.2); if (pushed === u || pushed === best) pushed = null; }
   }
-  for (const k of bonds) { k.age++; k.dx = mix(k.dx, k.tx, .12); k.dy = mix(k.dy, k.ty, .12); }
-  cut(k => { const bad = held?.b === k.lo || held?.b === k.up || k.up.bang > 7 || k.lo.bang > 9 || (k.age > 20 && k.strain > 4 + k.up.r*.12) || (k.up.on && k.age > 20); k.strain = 0; return bad; });
-  for (const b of [...balls]) { const v = b.bang || 0; b.bang = 0; if (b.hit > 7 && !(held?.b === b)) { spray(b.x, top(b.x), Math.min(22, b.hit*1.6), 2.8); dent(b, b.hit); } if (held?.b !== b && ((b.r < 21 && (v > 10 || (b.air && b.hit > 9))) || (v > 33 && b.r < 36))) crush(b, b.vx*SUB, b.vy*SUB); if (b.on) b.air = 0; }
+  for (const k of bonds) {
+    k.age++; k.spin += ((k.lift ? clamp(-k.lo.vx*SUB/60, -.22, .22) - k.lean : -k.lean)*95 - k.spin*6.5)/60; k.lean += k.spin/60; k.R = mix(k.R, (k.up.r + k.lo.r)*.86, .16); k.dx = Math.sin(k.lean)*k.R; k.dy = -Math.cos(k.lean)*k.R;
+    if (k.up.r < k.lo.r*.62 && k.age > 20 && !bonds.some(q => q.lo === k.up)) k.up.r += (k.lo.r*.62 - k.up.r)*.06;
+  }
+  cut(k => { const bad = held?.b === k.up || (k.lift || k.lo.air ? false : k.up.bang > 7 || k.lo.bang > 9 || (k.age > 20 && k.strain > 5 + k.up.r*.14) || (k.up.on && k.age > 30)); k.strain = 0; return bad; });
+  // Czwarta kula albo za ciężka góra rozwala całego bałwana.
+  for (const b of [...balls]) if (!bondOf(b) && bonds.some(k => k.lo === b)) { const l = chain(b); if (bonds.some(k => l.includes(k.up) && k.age > 14 && (l.length > 3 || k.up.r > k.lo.r*1.2))) collapse(l); }
+  for (const b of balls) { // twarz ma tylko górna kula bałwana
+    const k = bondOf(b), head = k && !bonds.some(q => q.lo === b) && chain(b)[0].r >= 13;
+    if (head) { b.face = Math.min(3, b.face + 1/60); b.scarf = Math.max(b.scarf || 0, chain(b).length > 2 ? 1 : 0); const near = mouse.x > -500; b.gx += ((near ? clamp((mouse.x - b.x)/110, -1, 1) : .5) - b.gx)*.14; b.gy += ((near ? clamp((mouse.y - b.y)/130, -1, 1) : 0) - b.gy)*.14; }
+    else if (b.face) { if (b.face > .3 && !bonds.some(q => q.lo === b)) fling(b, null); b.face = 0; b.scarf = 0; }
+  }
+  for (const b of [...balls]) { // rzucona kula pęka przy uderzeniu, a rzucony bałwan rozsypuje się cały
+    if (!balls.includes(b)) continue; const free = held?.b !== b && !carried(b), l = chain(b), hard = b.hit > SMASH; b.bang = 0;
+    if (free && b.smash) collapse([b]); else if (free && hard) collapse(l.slice(l.indexOf(b))); else if (free && b.hit > 6) { spray(b.x, top(b.x), Math.min(22, b.hit*1.6), 2.8); dent(b, b.hit); }
+    b.smash = false; if (b.on) for (const q of l) q.air = 0;
+  }
 }
 function dent(b, v) { const got = take(b.x, b.r*Math.min(v, 16)*.5, b.r*.8); put(b.x - b.r*1.15, got/2, 12); put(b.x + b.r*1.15, got/2, 12); }
-function gather() { // ciągnięta po śniegu kula nabiera go na siebie i zostawia rowek
-  const h = held; if (!h?.b) return; const b = h.b; h.t++;
-  if (h.scoop && b.r < 15) { const got = take(h.scoop, 70, 26); b.r = Math.min(15, Math.sqrt(b.r*b.r + Math.max(got, 14)/PI)); }
-  const d = b.x - h.lx; h.lx = b.x; if (!b.on || Math.abs(d) < .15 || bonds.some(k => k.up === b)) return;
+function gather() { // tocząca się kula nabiera śniegu i zostawia rowek
+  for (const b of [...balls]) if (b.r >= maxR() && b.on && chain(b).length < 2) { const mine = held?.b === b; collapse([b]); if (mine) held = { done: true }; } // za duża rozpada się pod własnym ciężarem
+  const b = held ? held.b : pushed; if (!b) return; const h = held || b;
+  if (held?.scoop && b.r < 15) { const got = take(held.scoop, 70, 26); b.r = Math.min(15, Math.sqrt(b.r*b.r + Math.max(got, 14)/PI)); }
+  const d = b.x - (h.lx ?? b.x); h.lx = b.x; if (!b.on || Math.abs(d) < .15 || bonds.some(k => k.up === b || k.lo === b)) return;
+  for (const q of [...balls]) if (q !== b && q.on && b.r*b.r > q.r*q.r*3 && (q.x - b.x)*d > 0 && !bonds.some(k => k.up === q || k.lo === q) && Math.hypot(q.x - b.x, q.y - b.y) < b.r + q.r + 1.5) { spray(q.x, q.y, 10, 2.4, d*.3); b.r = Math.min(maxR(), Math.sqrt(b.r*b.r + q.r*q.r)); balls = balls.filter(o => o !== q); } // duża wchłania małą
   const wide = Math.min(b.r*.55 + 5, 62), x0 = Math.min(b.x, b.x - d) - wide, x1 = Math.max(b.x, b.x - d) + wide, big = maxR(), f = Math.min(.16, Math.abs(d)*.008), low = full()*.28; let v = 0;
   for (let i = col(x0); i <= col(x1); i++) { const e = 1 - Math.abs(i*COL - b.x)/(wide + Math.abs(d) + 1); if (e <= 0) continue; const q = Math.max(0, ground[i] - low)*f*Math.min(1, e*1.8); ground[i] -= q; v += q*COL; }
   b.r = Math.min(big, Math.sqrt(b.r*b.r + Math.abs(d)*LAYER/PI)); put(b.x + Math.sign(d)*(b.r + 5), v*.12, 14); // każdy przetoczony kawałek drogi dokłada warstwę, więc kula rośnie, dopóki się toczy
   if (Math.random() < Math.abs(d)*.09) spray(b.x + Math.sign(d)*b.r*.75, top(b.x + Math.sign(d)*b.r), 1, 1.5, d*.25);
 }
 
+// ===== kursor w śniegu: rozgarnia go, a po kawałku drogi śnieg zwija się w kulę =====
+function sweep() {
+  const m = mouse, h = hand; hand = m.x < -500 ? null : { x: m.x, y: m.y };
+  if (pushed) { const b = pushed; if (held || !hand || m.y < b.y - b.r - 40 || Math.abs((b.x - m.x)*way - b.r) > b.r + 44) { pushed = null; b.lx = undefined; } }
+  if (!h || !hand || held || pushed) { swept = 0; return; }
+  const dx = m.x - h.x, dy = m.y - h.y, dir = Math.sign(dx), fast = Math.hypot(dx, dy); if (!dir || Math.abs(dx) < Math.abs(dy)*.7) return;
+  const stacked = b => bonds.some(k => k.up === b || k.lo === b);
+  const hit = balls.find(b => b.on && !stacked(b) && m.y > b.y - b.r*.85 && (b.x - h.x)*dir > b.r*.6 && (b.x - m.x)*dir < b.r + 4); if (hit) { pushed = hit; way = dir; hit.lx = hit.x; swept = 0; return; }
+  if (m.y < top(m.x) + 2 || balls.some(b => Math.hypot(b.x - m.x, b.y - m.y) < b.r + 14 || (stacked(b) && Math.abs(b.x - m.x - dir*30) < b.r + 40))) { swept = 0; return; }
+  let got = 0; const lo = Math.max(full()*.28, -m.y - 7); for (let i = col(Math.min(h.x, m.x) - 9); i <= col(Math.max(h.x, m.x) + 9); i++) { const q = Math.max(0, ground[i] - lo)*.4; ground[i] -= q; got += q*COL; }
+  put(m.x + dir*20, got, 15); if (Math.random() < .1 + fast*.05) spray(m.x + dir*6, top(m.x) - 2, 1 + fast*.12 | 0, 1 + Math.min(fast, 30)*.07, dx*.12);
+  if (swept*dir < 0 || fast > 17) swept = 0; swept += dx;
+  if (Math.abs(swept) > 46) { const b = mk(m.x + dir*13, 0, 9); take(b.x, 230, 24); b.y = top(b.x) - b.r; b.vx = dx/SUB; b.lx = b.x; balls.push(b); pushed = b; way = dir; swept = 0; spray(b.x, b.y, 5, 1.6, dx*.1); }
+}
+
 // ===== opad: powolny i równy na całej szerokości; ustaje, gdy warstwa jest pełna =====
-let rate = 1, spot = Math.random();
+let rate = 1, amount = 1, last = null;
 function weather() {
   if (tick % 20 === 0) { let s = 0; for (const h of ground) s += h; const lack = 1 - s/ground.length/full(); if (lack <= 0) rate = 0; else if (lack > .06) rate = 1; }
-  const n = W/1000*.55*rate; for (let i = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); i > 0; i--) { const z = Math.random()**1.6; spot = (spot + .6180339887) % 1; flakes.push({ x: mix(-30, W + 30, spot), y: -H - 6, z, r: .7 + z*1.75, v: .6 + z*1.05, p: rand(0, TAU), q: rand(.008, .022) }); }
+  if (rate) for (let i = 0; i < ground.length; i++) ground[i] += .0024; // wszędzie tyle samo, ok. 9 px na minutę
+  amount += (rate - amount)*.004; const n = Math.round(W*H/6200*amount);
+  while (flakes.length < n) flakes.push({ x: rand(0, W), y: tick < 2 ? rand(-H, 0) : -H - rand(4, 60), z: Math.random(), vx: 0, vy: 0, p: rand(0, TAU), s: Math.random()*12 | 0 });
+  const wx = hand && last ? clamp(mouse.x - last.x, -40, 40) : 0, wy = hand && last ? clamp(mouse.y - last.y, -40, 40) : 0; last = hand && { x: mouse.x, y: mouse.y };
   let k = 0; for (const f of flakes) {
-    f.p += f.q; f.y += f.v; f.x += Math.sin(f.p)*.38*(.5 + f.z); let gone = false;
-    if (f.y > top(f.x) + 1) { gone = true; if (f.x > -5 && f.x < W + 5) put(clamp(f.x, 0, W), 5, 48); }
-    else if (f.z > .35) for (const b of balls) if (Math.abs(f.x - b.x) < b.r && f.y > b.y - b.r && f.y < b.y && (f.x - b.x)**2 + (f.y - b.y)**2 < b.r*b.r*.9) { gone = true; put(clamp(b.x + (Math.sign(f.x - b.x) || 1)*(b.r + 6), 0, W), 5, 48); break; }
-    if (!gone) flakes[k++] = f;
+    if (wx || wy) { const q = Math.exp(-((f.x - mouse.x)**2 + (f.y - mouse.y)**2)/5200); f.vx += wx*q*.09; f.vy += wy*q*.07; } // ruch kursora porywa płatki
+    f.vx *= .965; f.vy *= .965; f.p += .012; f.x += f.vx + Math.sin(f.p)*.16; f.y += Math.max(-.6, .27 + f.z*.38 + f.vy); if (f.x < -6) f.x += W + 12; else if (f.x > W + 6) f.x -= W + 12;
+    if (f.y > top(clamp(f.x, 0, W)) + 1 || (f.z > .4 && balls.some(b => (f.x - b.x)**2 + (f.y - b.y)**2 < b.r*b.r*.9))) { if (flakes.length > n + 2 && Math.random() < .5) continue; f.x = rand(0, W); f.y = -H - rand(4, 40); f.vx = f.vy = 0; }
+    flakes[k++] = f;
   } flakes.length = k;
   k = 0; for (const b of bits) { b.vy += .2; b.x += b.vx; b.y += b.vy; b.vx *= .99; if (b.y > top(b.x) && b.vy > 0) { if (b.m) put(clamp(b.x, 0, W), b.m, 14); } else bits[k++] = b; } bits.length = k;
 }
-function step() { tick++; physics(); stacking(); gather(); weather(); settle(); }
+function step() { tick++; sweep(); physics(); stacking(); gather(); weather(); settle(); for (const p of parts) { p.vy += .3; p.x += p.vx; p.y += p.vy; p.a += p.w; if (p.y > top(clamp(p.x, 0, W)) - 2) { p.y = top(clamp(p.x, 0, W)) - 2; p.vx *= .8; p.vy = 0; p.w *= .8; p.t -= 1/60; } } parts = parts.filter(p => p.t > 0); }
 
 // ===== mysz i palec =====
 const pick = (x, y, pad = 4) => { let best = null, bd = 1e9; for (const b of balls) { const d = Math.hypot(b.x - x, b.y - y) - b.r; if (d < pad && d < bd) { bd = d; best = b; } } return best; };
@@ -144,6 +181,7 @@ cv.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button) return; try { cv.setPointerCapture(e.pointerId); } catch {}
   const x = e.clientX, y = e.clientY - H, b = pick(x, y, e.pointerType === 'touch' ? 12 : 4); mouse = { x, y };
   if (b) held = { b, ox: b.x - x, oy: b.y - y, lx: b.x, t: 0, low: b.on };
+  else if (pushed && Math.hypot(pushed.x - x, pushed.y - y) < pushed.r + 24) held = { b: pushed, ox: pushed.x - x, oy: pushed.y - y, lx: pushed.x, t: 0, low: true };
   else if (y > top(x) - 5) held = { wait: true, x, y };
   cv.style.cursor = held ? 'grabbing' : '';
 });
@@ -152,64 +190,78 @@ cv.addEventListener('pointermove', e => {
   if (held?.wait) { if (Math.hypot(mouse.x - held.x, mouse.y - held.y) < 4) return; const x = held.x, b = mk(x, top(x) - 3, 5); balls.push(b); held = { b, ox: 0, oy: 0, lx: x, t: 0, scoop: x }; spray(x, top(x), 5, 1.6); }
   else if (!held) cv.style.cursor = grabbable(mouse.x, mouse.y) ? 'grab' : '';
 });
-const drop = () => { if (held?.b) { const b = held.b; b.air = Math.hypot(b.vx, b.vy)*SUB > 7 ? 1 : 0; } held = null; cv.style.cursor = ''; };
-cv.addEventListener('pointerup', e => e.isPrimary && drop()); cv.addEventListener('pointercancel', e => e.isPrimary && drop()); addEventListener('blur', drop);
+const drop = () => { if (held?.b) { const b = held.b; for (const q of chain(b)) q.air = 1; } held = null; hand = null; cv.style.cursor = ''; };
+const gone = () => { mouse = { x: -999, y: 999 }; hand = null; };
+cv.addEventListener('pointerup', e => { if (e.isPrimary) { drop(); if (e.pointerType !== 'mouse') gone(); } }); cv.addEventListener('pointercancel', e => { if (e.isPrimary) { drop(); gone(); } }); cv.addEventListener('pointerleave', () => { if (!held) gone(); }); addEventListener('blur', drop);
 
-// ===== wygląd śniegu =====
-// Mapa drobnych nierówności; każda kula jest z niej cieniowana piksel po pikselu, więc światło zostaje w miejscu, gdy kula się toczy.
-const NS = 256, bump = (() => {
-  const h = new Float32Array(NS*NS); for (const [cells, amp] of [[8, 1], [20, .62], [52, .42], [128, .3]]) { const g = Float32Array.from({ length: cells*cells }, Math.random), at = (x, y) => g[(y % cells)*cells + x % cells]; for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { const u = x/NS*cells, v = y/NS*cells, i = u | 0, j = v | 0, s = (q => q*q*(3 - 2*q))(u - i), t = (q => q*q*(3 - 2*q))(v - j); h[y*NS + x] += amp*mix(mix(at(i, j), at(i + 1, j), s), mix(at(i, j + 1), at(i + 1, j + 1), s), t); } }
-  const dx = new Float32Array(NS*NS), dy = new Float32Array(NS*NS); for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { dx[y*NS + x] = h[y*NS + (x + 1 & 255)] - h[y*NS + (x - 1 & 255)]; dy[y*NS + x] = h[(y + 1 & 255)*NS + x] - h[(y - 1 & 255)*NS + x]; } return { h, dx, dy };
-})();
-const ramp = (() => { const s = [[0, 118, 126, 146], [.22, 152, 161, 181], [.45, 199, 206, 220], [.68, 233, 237, 244], [.86, 249, 250, 253], [1, 255, 255, 255]], o = new Uint8Array(256*3); for (let i = 0; i < 256; i++) { const t = i/255, k = Math.max(1, s.findIndex(q => q[0] >= t)), a = s[k - 1], b = s[k], f = (t - a[0])/(b[0] - a[0]); for (let j = 0; j < 3; j++) o[i*3 + j] = mix(a[j + 1], b[j + 1], f); } return o; })();
-const LX = -.42, LY = -.66, LZ = .62;
-function paint(b) {
-  if (b.img && Math.abs(b.ia - b.a)*b.r < .4 && Math.abs(b.ir - b.r) < .2) return; const Q = Math.min(D, 190/b.r), R = b.r*Q, S = Math.ceil(R*2.08) + 4; if (!b.img || b.img.width < S || b.img.width > S + 40) { b.img = document.createElement('canvas'); b.img.width = b.img.height = S + 14; b.ctx = b.img.getContext('2d'); b.data = b.ctx.createImageData(S + 14, S + 14); }
-  b.ia = b.a; b.ir = b.r; const n = b.img.width, o = n/2, d = b.data.data, ca = Math.cos(b.a), sa = Math.sin(b.a), k = 1/Q, off = b.seed; let p = 0; b.q = Q;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, p += 4) {
-    const X = x + .5 - o, Y = y + .5 - o, q = Math.sqrt(X*X + Y*Y); if (q > R*1.035 + 1) { d[p + 3] = 0; continue; }
-    const u = (X*ca + Y*sa)*k, v = (Y*ca - X*sa)*k, i1 = ((v + off + 512) & 255)*NS + ((u + off + 512) & 255), i2 = ((v*.36 + off*2 + 512) & 255)*NS + ((u*.36 + 512) & 255);
-    const edge = R*(.988 + (bump.h[i2] - 1.17)*.03), al = edge - q + .5; if (al <= 0) { d[p + 3] = 0; continue; }
-    const gx = bump.dx[i1]*.42 + bump.dx[i2]*.8, gy = bump.dy[i1]*.42 + bump.dy[i2]*.8, nx0 = X/R, ny0 = Y/R, nz = Math.sqrt(Math.max(.02, 1 - nx0*nx0 - ny0*ny0)), nx = nx0 - (gx*ca - gy*sa), ny = ny0 - (gx*sa + gy*ca), l = 1/Math.sqrt(nx*nx + ny*ny + nz*nz);
-    let t = ((nx*LX + ny*LY + nz*LZ)*l + .42)/1.3; t = t < 0 ? 0 : t > 1 ? 1 : t; t = 1 - (1 - t)**1.75; if (ny0 > .55) t += (ny0 - .55)*.2; const c3 = Math.min(255, t*255 | 0)*3; // od dołu odbija się światło ze śniegu
-    d[p] = ramp[c3]; d[p + 1] = ramp[c3 + 1]; d[p + 2] = ramp[c3 + 2]; d[p + 3] = al >= 1 ? 255 : al*255;
-  }
-  b.ctx.putImageData(b.data, 0, 0);
+// ===== wygląd: płaski, matowy śnieg; cień to delikatne ziarno, jak kredką =====
+const SNOW = '#e9e9e8', INK = '120,122,128', COAL = '#3a3a37', CARROT = '#d97757', TWIG = '#6a5648', ease = (a, b, x) => { x = clamp((x - a)/(b - a), 0, 1); return x*x*(3 - 2*x); };
+const NS = 256, noise = (() => { const g = Float32Array.from({ length: 128*128 }, Math.random), o = new Float32Array(NS*NS); for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { const i = x >> 1, j = y >> 1, u = (x & 1)/2, v = (y & 1)/2, q = (a, b) => g[(b & 127)*128 + (a & 127)]; o[y*NS + x] = ease(.12, .88, mix(mix(q(i, j), q(i + 1, j), u), mix(q(i, j + 1), q(i + 1, j + 1), u), v)); } return o; })();
+const grainAlpha = (shade, x, y) => clamp((shade - noise[(y & 255)*NS + (x & 255)])*4 + .2, 0, 1)*.75 + shade*.25;
+function shadeOf(b) { // półksiężyc cienia z prawej u dołu, liczony raz na każdą wielkość kuli
+  const R = Math.round(Math.min(b.r*D, 210)); if (b.sr === R) return b.shade; b.sr = R; const n = R*2 + 8, k = b.shade ||= document.createElement('canvas'); k.width = k.height = n; const x = k.getContext('2d'), im = x.createImageData(n, n), d = im.data; let p = 3;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++, p += 4) { const u = (i - n/2)/R, v = (j - n/2)/R, e = Math.hypot(u + .35, v + .28), s = .62*ease(.88, 1.16, e) + .38*ease(1.04, 1.4, e); if (s > 0) { d[p - 3] = 120; d[p - 2] = 122; d[p - 1] = 128; d[p] = 255*.3*grainAlpha(s, i, j); } }
+  x.putImageData(im, 0, 0); return k;
 }
-const tile = (() => { const k = document.createElement('canvas'); k.width = k.height = NS*2; const x = k.getContext('2d'), im = x.createImageData(NS*2, NS*2); for (let i = 0; i < NS*NS*4; i++) { const X = i % (NS*2), Y = i/(NS*2) | 0, a = (Y & 255)*NS + (X & 255), b = ((Y >> 1) & 255)*NS + ((X >> 1) & 255), t = clamp(.98 - (bump.dx[a]*LX + bump.dy[a]*LY)*.5 - (bump.dx[b]*LX + bump.dy[b]*LY)*.55, 0, 1), q = (t*255 | 0)*3; im.data[i*4] = ramp[q]; im.data[i*4 + 1] = ramp[q + 1]; im.data[i*4 + 2] = ramp[q + 2]; im.data[i*4 + 3] = 255; } x.putImageData(im, 0, 0); return c.createPattern(k, 'repeat'); })();
-const fade = (() => { const k = document.createElement('canvas'); k.width = 1; k.height = 64; const x = k.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgba(112,122,148,1)'); g.addColorStop(1, 'rgba(112,122,148,0)'); x.fillStyle = g; x.fillRect(0, 0, 1, 64); return k; })();
-const dot = (() => { const k = document.createElement('canvas'); k.width = k.height = 32; const x = k.getContext('2d'), g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(.45, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); return k; })();
-const blob = (x, y, rx, ry, a) => { c.save(); c.translate(x, y); c.scale(rx, ry); const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(84,94,120,${a})`); g.addColorStop(.5, `rgba(84,94,120,${a*.55})`); g.addColorStop(1, 'rgba(84,94,120,0)'); c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore(); };
+const outline = (b, k = 1) => { c.beginPath(); for (let i = 0; i < 64; i++) { const t = i/64*TAU, q = b.r*k*(1 + .017*Math.sin(3*t + 1) + .012*Math.sin(5*t) + .006*Math.sin(11*t + 2)); c.lineTo(b.x + Math.cos(t + b.a)*q, b.y + Math.sin(t + b.a)*q); } c.closePath(); };
+function drawBall(b) {
+  outline(b); c.fillStyle = SNOW; c.fill(); c.save(); c.clip(); const k = shadeOf(b), w = k.width/(b.sr/b.r); c.drawImage(k, b.x - w/2, b.y - w/2, w, w);
+  const up = bonds.find(q => q.lo === b)?.up; if (up) { const g = c.createRadialGradient(up.x + up.r*.14, up.y, up.r*.9, up.x + up.r*.14, up.y, up.r*1.3); g.addColorStop(0, `rgba(${INK},.5)`); g.addColorStop(1, `rgba(${INK},0)`); c.fillStyle = g; c.fillRect(b.x - b.r, b.y - b.r*1.1, b.r*2, b.r*2); }
+  c.restore();
+}
+// --- twarz, ręce i szalik ---
+const pop = t => t <= 0 ? 0 : 1 - Math.exp(-7*t)*Math.cos(14*t);
+const lump = (x, y, r, sq = 1, turn = 0) => { c.beginPath(); for (let i = 0; i < 7; i++) { const t = i/7*TAU + turn, q = r*(1 + .13*Math.sin(i*2.4 + turn)); c.lineTo(x + Math.cos(t)*q, y + Math.sin(t)*q*sq); } c.closePath(); c.lineJoin = 'round'; c.lineWidth = r*.5; c.strokeStyle = c.fillStyle; c.fill(); c.stroke(); };
+const carrot = (x, y, l, h, way) => { c.fillStyle = CARROT; c.beginPath(); c.moveTo(x - way*h*.5, y - h*.45); c.quadraticCurveTo(x + way*l*.2, y - h*.72, x + way*l*.96, y - h*.02); c.quadraticCurveTo(x + way*l*1.06, y + h*.2, x + way*l*.92, y + h*.22); c.quadraticCurveTo(x + way*l*.3, y + h*.74, x - way*h*.45, y + h*.5); c.quadraticCurveTo(x - way*h*.95, y, x - way*h*.5, y - h*.45); c.fill(); };
+const cloth = (pts, col) => { c.fillStyle = c.strokeStyle = col; c.lineJoin = 'round'; c.beginPath(); pts.forEach(p => c.lineTo(...p)); c.closePath(); c.fill(); c.stroke(); };
+function drawFace(h) {
+  const t = h.face - .25, z = pop(t); if (z <= 0) return; const k = bondOf(h), body = k?.lo; if (!body) return; const r = h.r, f = Math.min(r, 6 + r*.55)*z, fx = h.x + h.gx*r*.24, tw = Math.min(1, t/1.9);
+  c.lineCap = 'round'; for (const s of [-1, 1]) { // gałązki; prawa na powitanie macha
+    const a = .5 + (s > 0 ? Math.sin(tw*PI)*(.3 + .27*Math.sin(t*15)) : 0), L = (6 + body.r*.72)*z, x0 = body.x + s*body.r*.88, y0 = body.y - body.r*.2, P = (q, e = 0) => [x0 + s*Math.cos(a + e + q*.16)*L*q, y0 - Math.sin(a + e + q*.16)*L*q];
+    c.strokeStyle = TWIG; c.lineWidth = Math.max(1.8, body.r*.055); c.beginPath(); c.moveTo(...P(0)); c.quadraticCurveTo(...P(.55, -.09), ...P(1)); c.moveTo(...P(.62)); c.lineTo(...P(.95, .34)); c.moveTo(...P(.7)); c.lineTo(...P(.96, -.26)); c.stroke();
+  }
+  if (h.scarf) { c.globalAlpha = ease(.3, .6, h.face); const X = q => h.x + q*r, Y = q => h.y + q*r; c.lineWidth = r*.12; cloth([[X(.24), Y(.98)], [X(.6), Y(.94)], [X(.84), Y(1.95)], [X(.4), Y(2.05)]], '#c66146'); cloth([[X(-.8), Y(.64)], [X(0), Y(.8)], [X(.8), Y(.62)], [X(.84), Y(.94)], [X(.04), Y(1.14)], [X(-.82), Y(.98)]], CARROT); c.globalAlpha = 1; }
+  const ey = h.y - r*(.3 - .1*h.gy); c.fillStyle = COAL; const wink = (T => T % 4.3 < .12 ? .15 : 1)(tick/60 + h.r); for (const s of [-1, 1]) lump(fx + s*r*.31, ey, f*.105, wink, s);
+  const side = h.gx < 0 ? -1 : 1; carrot(fx, h.y + r*(.03 + .1*h.gy), f*mix(.24, .95, Math.abs(h.gx)), f*.24, side);
+}
+let parts = [];
+function fling(h, body) { // strącone oczy, nos, szalik i ręce rozlatują się na boki
+  if (h.face < .3) return; const r = h.r, p = (kind, x, y, s) => parts.push({ kind, x: h.x + x*r, y: h.y + y*r, r, vx: h.vx*SUB*.5 + s*rand(1.2, 3.2), vy: -rand(3.5, 7), a: 0, w: s*rand(.06, .16), t: 2.2 }); p('eye', -.3, -.3, -1); p('eye', .3, -.3, 1); p('nose', .1, 0, 1); if (h.scarf) p('scarf', 0, .8, -1); p('arm', -1, 1, -1.3); p('arm', 1, 1, 1.3); h.face = 0; h.scarf = 0;
+}
+function drawPart(p) { c.save(); c.globalAlpha = Math.min(1, p.t); c.translate(p.x, p.y); c.rotate(p.a); const r = p.r; if (p.kind === 'eye') { c.fillStyle = COAL; lump(0, 0, r*.1 + 1); } else if (p.kind === 'nose') carrot(-r*.3, 0, r*.7, r*.22, 1); else if (p.kind === 'scarf') { c.lineWidth = r*.12; cloth([[-r*.8, -r*.16], [0, 0], [r*.8, -r*.18], [r*.82, r*.14], [0, r*.32], [-r*.8, r*.16]], CARROT); } else { c.strokeStyle = TWIG; c.lineWidth = Math.max(1.8, r*.08); c.lineCap = 'round'; c.beginPath(); c.moveTo(-r*.5, 0); c.lineTo(r*.6, 0); c.moveTo(r*.15, 0); c.lineTo(r*.5, -r*.28); c.stroke(); } c.restore(); }
+// --- płatki i okruchy: nieregularne plamki zamiast kółek ---
+const specks = Array.from({ length: 12 }, (_, s) => { const k = document.createElement('canvas'); k.width = k.height = 32; const x = k.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); for (let i = 0; i < 16; i++) { const t = i/16*TAU, q = 11*(1 + .24*Math.sin(2*t + s*9) + .15*Math.sin(3*t + s*5)); x.lineTo(16 + Math.cos(t)*q, 16 + Math.sin(t)*q); } x.fill(); return k; });
+const speck = (s, x, y, r) => c.drawImage(specks[s], x - r*1.45, y - r*1.45, r*2.9, r*2.9);
+const paper = (() => { const k = document.createElement('canvas'); k.width = k.height = NS; const x = k.getContext('2d'), im = x.createImageData(NS, NS); for (let i = 0; i < NS*NS; i++) { im.data[i*4] = 120; im.data[i*4 + 1] = 122; im.data[i*4 + 2] = 128; im.data[i*4 + 3] = 255*.34*clamp((.42 - noise[i])*2.4, 0, 1); } x.putImageData(im, 0, 0); return k; })();
+const fade = (() => { const k = document.createElement('canvas'); k.width = 1; k.height = 64; const x = k.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, `rgba(${INK},1)`); g.addColorStop(1, `rgba(${INK},0)`); x.fillStyle = g; x.fillRect(0, 0, 1, 64); return k; })();
+let paperFill = null, rough = [];
 function draw() {
   c.setTransform(D, 0, 0, D, 0, 0); c.globalAlpha = 1; c.fillStyle = BACK; c.fillRect(0, 0, W, H); c.translate(0, H);
-  const snowing = near => { for (const f of flakes) if (f.z > .55 === near) { c.globalAlpha = .4 + f.z*.6; const r = f.r*1.35; c.drawImage(dot, f.x - r, f.y - r, r*2, r*2); } c.globalAlpha = 1; };
+  const snowing = near => { for (const f of flakes) if (f.z > .6 === near) { c.globalAlpha = mix(.38, .7, f.z); speck(f.s, f.x, f.y, mix(.8, 1.9, f.z)); } c.globalAlpha = 1; };
   snowing(false);
-  for (const b of [...balls].sort((p, q) => (p === held?.b) - (q === held?.b) || q.y - p.y)) { paint(b); const s = b.img.width/b.q; c.drawImage(b.img, b.x - s/2, b.y - s/2, s, s); // cień kuli leżącej wyżej
-    for (const k of bonds) if (k.lo === b) { c.save(); c.beginPath(); c.arc(b.x, b.y, b.r*.985, 0, TAU); c.clip(); blob(k.up.x + k.up.r*.12, k.up.y + k.up.r*.97, k.up.r*.95, k.up.r*.36, .62); c.restore(); } }
-  // ziemia
-  let hi = 0; for (const h of ground) if (h > hi) hi = h;
-  c.save(); c.beginPath(); c.moveTo(-4, 4); c.lineTo(-4, -ground[0]); for (let i = 0; i < ground.length - 1; i++) c.quadraticCurveTo(i*COL, -ground[i], (i + .5)*COL, -(ground[i] + ground[i + 1])/2); c.lineTo(W + 4, 4); c.closePath(); c.fillStyle = tile; c.fill(); c.clip();
-  for (let i = 0; i < ground.length; i += 2) { const G = k => ground[clamp(i + k, 0, ground.length - 1)], s = (G(-4) + G(-8) + G(-13) - G(4) - G(8) - G(13))/(50*COL), a = clamp(.03 + s*.7, 0, .55); if (a > .01) { c.globalAlpha = a; c.drawImage(fade, i*COL, -ground[i] - 2, COL*2, 46); } } c.globalAlpha = 1;
-  const g = c.createLinearGradient(0, -hi*.9, 0, 0); g.addColorStop(0, 'rgba(120,130,156,0)'); g.addColorStop(1, 'rgba(120,130,156,.26)'); c.fillStyle = g; c.fillRect(0, -hi, W, hi);
-  for (const b of balls) { const y = top(b.x), up = clamp((y - b.y - b.r*.8)/160, 0, 1); blob(b.x + b.r*(.16 + up*.5), y + 3 + b.r*.05, b.r*(1.05 + up*.5), b.r*.34 + 3, .6*(1 - up)); }
-  c.restore();
-  for (const b of bits) { const r = b.r*1.2; c.drawImage(dot, b.x - r, b.y - r, r*2, r*2); }
-  snowing(true);
+  const order = [...balls].sort((p, q) => (p === held?.b) - (q === held?.b) || q.y - p.y); for (const b of order) drawBall(b); for (const b of order) if (b.face) drawFace(b);
+  let hi = 0; for (const h of ground) if (h > hi) hi = h; const n = ground.length, G = i => ground[clamp(i, 0, n - 1)], E = i => -G(i) - rough[clamp(i, 0, n - 1)];
+  c.save(); c.beginPath(); c.moveTo(-4, 4); c.lineTo(-4, E(0)); for (let i = 0; i < n - 1; i++) c.quadraticCurveTo(i*COL, E(i), (i + .5)*COL, (E(i) + E(i + 1))/2); c.lineTo(W + 4, 4); c.closePath(); c.fillStyle = SNOW; c.fill(); c.clip();
+  for (let i = 0; i < n; i += 2) { const s = (G(i - 4) + G(i - 8) + G(i - 13) - G(i + 4) - G(i + 8) - G(i + 13))/(50*COL), a = clamp(s*.62, 0, .34); if (a > .01) { c.globalAlpha = a; c.drawImage(fade, i*COL, -ground[i] - 2, COL*2, 52); } } c.globalAlpha = 1;
+  const g = c.createLinearGradient(0, -hi*.7, 0, 0); g.addColorStop(0, `rgba(${INK},0)`); g.addColorStop(1, `rgba(${INK},.2)`); c.fillStyle = g; c.fillRect(0, -hi, W, hi); paperFill ||= c.createPattern(paper, 'repeat'); c.save(); c.scale(1/D, 1/D); c.fillStyle = paperFill; c.fillRect(0, -hi*D - 8, W*D, hi*D + 12); c.restore();
+  for (const b of balls) { const y = top(b.x), up = clamp((y - b.y - b.r*.8)/140, 0, 1); if (up >= 1) continue; c.save(); c.translate(b.x + b.r*.12, y + 3); c.scale(b.r*(.95 + up*.4), Math.min(b.r*.26 + 3, 22)); const q = c.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, `rgba(${INK},${.42*(1 - up)})`); q.addColorStop(1, `rgba(${INK},0)`); c.fillStyle = q; c.fillRect(-1, -1, 2, 2); c.restore(); }
+  c.restore(); for (const b of bits) speck(b.s, b.x, b.y, b.r); for (const p of parts) drawPart(p); snowing(true);
 }
 
 // ===== start =====
 function fit() {
   const old = ground, first = !W; W = innerWidth; H = innerHeight; D = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(W*D); cv.height = Math.round(H*D);
   const n = Math.ceil(W/COL) + 2, base = full()*.62; ground = Float32Array.from({ length: n }, (_, i) => first && old.length < 3 ? base + Math.sin(i*.021 + 2)*.9 + Math.sin(i*.053)*.5 : old[Math.min(i, old.length - 1)]);
-  for (const b of balls) { b.x = clamp(b.x, b.r, Math.max(b.r, W - b.r)); b.img = null; }
+  for (const b of balls) { b.x = clamp(b.x, b.r, Math.max(b.r, W - b.r)); b.sr = 0; }
+  rough = Array.from({ length: n }, (_, i) => 1.1*Math.sin(i*.16 + 1.4*Math.sin(i*.057)) + .7*Math.sin(i*.41 + Math.sin(i*.13)*2) + .3*Math.sin(i*1.1));
 }
 function start(s) {
   if (s?.v === 3) { ground = Float32Array.from(s.g); balls = s.b.map(([x, y, r, a]) => ({ ...mk(x, y, r), a })); }
-  fit(); addEventListener('resize', fit); if (!s) { const g = ground.slice(); for (let i = 0; i < 700; i++) { tick++; weather(); } ground = g; }
+  fit(); addEventListener('resize', fit); if (!s) weather();
   let last = performance.now(), acc = 0; const loop = now => { requestAnimationFrame(loop); acc = Math.min(acc + now - last, 60); last = now; while (acc >= 16.6) { step(); acc -= 16.667; } draw(); }; requestAnimationFrame(loop);
   window.claude?.hot?.snapshot(() => ({ v: 3, g: Array.from(ground, Math.round), b: balls.map(b => [b.x, b.y, b.r, b.a]) }));
 }
-window.snow = { get s() { return { balls, bonds, flakes, rate, H, W, held }; }, top, step, draw, avg: () => ground.reduce((a, b) => a + b, 0)/ground.length, full };
+window.snow = { get s() { return { pushed, parts, balls, bonds, flakes, rate, H, W, held }; }, top, step, draw, avg: () => ground.reduce((a, b) => a + b, 0)/ground.length, full };
 if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d?.v === 3 ? d : null)); else start(window.claude?.hot?.data);
 }
 </script></body></html>
