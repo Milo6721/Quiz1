@@ -1,75 +1,209 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8">
 <title>Śniegowe podwórko</title>
-<meta name="claude:search" content="A winter sandbox game in Polish. Snow falls and settles while you roll snowballs, stack and dress snowmen, build ice castles, igloos and walls, and throw snowballs that knock it all down. Full-screen illustrated snowy yard with a tool dock. Also: snowman builder, snowball fight, snow physics toy, bałwan, śnieżki.">
+<meta name="claude:search" content="A quiet snow toy on one plain dark screen. Snow falls, piles up and stops. Take snow from anywhere, roll it into balls, stack a snowman, or turn a lump into a block and resize it with the arrow keys to build an igloo. No menus, only white snow. Also: snowman builder, snow sandbox, bałwan.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
 <style>
-:root{color-scheme:light;--ink:#0f2c57;--dock:#17386e;--dock2:#224a8c;--pale:#eaf5ff;--carrot:#ff7a1a}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;overflow:hidden;background:#3a93dd;color:var(--ink);font:500 16px/1.3 "Baloo 2","Trebuchet MS",sans-serif;-webkit-user-select:none;user-select:none}
-canvas#yard{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
-button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
-:focus-visible{outline:3px solid var(--carrot);outline-offset:2px}
-header{position:fixed;top:28px;left:16px;right:16px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;pointer-events:none}
-header>*{pointer-events:auto}
-#sign{background:var(--dock);color:#fff;border-radius:6px 6px 16px 16px;padding:8px 18px 10px;max-width:400px;pointer-events:none}
-h1{margin:0;font-size:clamp(21px,3vw,30px);font-weight:800;line-height:1.1}
-#hint{margin:3px 0 0;font-size:15px;line-height:1.25;color:#d5e7ff}
-#acts{display:flex;gap:6px;flex:none}
-#acts button,#zoom button{height:44px;min-width:44px;padding:0 13px;border-radius:14px;background:#fff;font-weight:700;display:grid;place-items:center}
-#acts button:hover,#zoom button:hover{background:var(--pale)}
-#acts button:disabled{color:#7e93b3;cursor:default}
-#acts [aria-expanded=true]{background:var(--carrot);color:#2a1100}
-#zoom{position:fixed;right:16px;top:84px;display:grid;gap:6px;font-size:22px}
-#dock{position:fixed;left:0;right:0;bottom:max(10px,env(safe-area-inset-bottom,0px));display:grid;justify-items:center;gap:8px;padding:0 8px;pointer-events:none}
-#dock>*{pointer-events:auto}
-#tray{display:flex;gap:4px;max-width:100%;overflow-x:auto;background:#fff;border-radius:18px;padding:5px;scrollbar-width:thin}
-#tray[hidden]{display:none}
-#tray button{flex:none;min-width:70px;padding:3px 6px 1px;border-radius:13px;font-size:13px;font-weight:700;display:grid;justify-items:center;white-space:nowrap}
-#tray canvas{width:46px;height:40px}
-#tray button:not([aria-pressed=true]):hover{background:var(--pale)}
-#tray [aria-pressed=true]{background:#ffdcc0}
-#tray hr{flex:none;width:2px;margin:8px 4px;border:0;background:#cfe1f5}
-#tools{display:flex;gap:2px;width:min(100%,600px);background:var(--dock);border-radius:8px 8px 20px 20px;padding:6px;color:#fff}
-#tools button{flex:1;border-radius:13px;padding:3px 0 1px;font-size:14px;font-weight:700;display:grid;justify-items:center}
-#tools canvas{width:40px;height:34px}
-#tools button:not([aria-pressed=true]):hover{background:var(--dock2)}
-#tools [aria-pressed=true]{background:#fff;color:var(--ink)}
-#panel{position:fixed;top:82px;right:16px;width:min(300px,calc(100vw - 32px));background:#fff;border-radius:20px;padding:14px 18px 16px;z-index:3;display:grid;gap:12px}
-#panel[hidden]{display:none}
-#panel label{display:grid;gap:2px;font-weight:700}
-#panel label.row{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:-6px 0}
-input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--carrot)}
-input[type=checkbox]{width:26px;height:26px;accent-color:var(--carrot);flex:none}
-#sky{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--pale);border-radius:14px;padding:4px}
-#sky button{height:44px;border-radius:11px;font-weight:700}
-#sky [aria-pressed=true]{background:var(--dock);color:#fff}
-#keys{margin:0;font-size:14px;color:#3d5a85}
-#toast{position:fixed;left:50%;top:32%;translate:-50% 0;background:var(--carrot);color:#2a1100;font-weight:700;padding:9px 18px;border-radius:16px;opacity:0;pointer-events:none;transition:opacity .2s;text-align:center;max-width:86vw}
-#toast.on{opacity:1}
-@media(max-width:640px){header{top:22px;left:10px;right:10px;gap:8px}#sign{padding:6px 12px 8px}#hint{font-size:14px}#acts{display:grid;gap:5px}#acts button{font-size:14px;padding:0 9px}
-#zoom{right:10px;top:174px}#panel{top:174px;right:10px}#tools button{font-size:13px}#keys{display:none}}
-@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+:root{color-scheme:dark}
+html,body{height:100%;margin:0;overflow:hidden;background:#202226}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;-webkit-user-select:none;user-select:none}
 </style></head><body>
-<canvas id="yard" tabindex="0" aria-label="Zaśnieżone podwórko: tu lepisz bałwany, budujesz i rzucasz śnieżkami"></canvas>
-<header>
-  <div id="sign" class="ledge"><h1>Śniegowe podwórko</h1><p id="hint"></p></div>
-  <div id="acts"><button id="undo" disabled>Cofnij</button><button id="clear">Wyczyść</button><button id="weather" aria-expanded="false" aria-controls="panel">Pogoda</button></div>
-</header>
-<div id="zoom"><button id="zin" aria-label="Przybliż">+</button><button id="zout" aria-label="Oddal">−</button></div>
-<div id="panel" hidden>
-  <label>Śnieg <input type="range" id="snow" min="0" max="100"></label>
-  <label>Wiatr <input type="range" id="wind" min="-100" max="100"></label>
-  <div id="sky" role="group" aria-label="Pora dnia"><button data-s="day">Dzień</button><button data-s="dusk">Zachód</button><button data-s="night">Noc</button></div>
-  <label class="row">Bałwany oddają śnieżkami <input type="checkbox" id="revenge"></label>
-  <label class="row">Dźwięki <input type="checkbox" id="sound"></label>
-  <p id="keys">Klawisze: 1–7 narzędzia, R obrót, Ctrl+Z cofnij, strzałki przesuwają widok, kółko myszy przybliża.</p>
-</div>
-<div id="dock"><div id="tray" role="group" aria-label="Elementy"></div><div id="tools" class="ledge" role="group" aria-label="Narzędzia"></div></div>
-<div id="toast" role="status"></div>
-<script src="matter.min.js"></script>
-<script src="sprites.js"></script>
-<script src="game.js"></script>
-</body></html>
+<canvas id="snow" tabindex="0" aria-label="Śnieg. Przeciągnij po nim, żeby zrobić kulę. Strzałki w lewo i w prawo zmieniają wielkość, strzałka w górę zmienia kulę w kostkę."></canvas>
+<script>
+{
+const cv = document.getElementById('snow'), c = cv.getContext('2d');
+const PI = Math.PI, TAU = PI*2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random()*(b - a);
+const COL = 4, MIN = 5, HALF = Math.sqrt(PI)/2;   // kostka ma tyle samo śniegu co kula o promieniu r
+let W = 0, H = 0, D = 1, ground = [], falling = true;
+let pieces = [], bits = [], flakes = [], hold = null, sel = null, selT = 0, mouse = { x: 0, y: 0 };
+// y liczone od dolnej krawędzi ekranu: 0 to dół, w górę jest na minusie
+
+// ---- śnieg na ziemi ----
+const N = () => ground.length, col = x => clamp(Math.round(x/COL), 0, N() - 1), top = x => -ground[col(x)];
+const full = () => clamp(H*.2, 80, 190);
+function put(x, area, spread = 3) { const i = col(x), h = area/COL/(spread*2 + 1); for (let k = -spread; k <= spread; k++) ground[clamp(i + k, 0, N() - 1)] += h; }
+function take(x, area, reach) { // zabiera śnieg wokół x, zwraca ile się udało
+  const i = col(x), n = Math.ceil(reach/COL); let got = 0, sum = 0; const w = [];
+  for (let k = -n; k <= n; k++) if (i + k >= 0 && i + k < N()) { const q = (1 - (k/(n + 1))**2)*Math.max(0, ground[i + k] - MIN); w.push([i + k, q]); sum += q*COL; }
+  const f = Math.min(1, area/(sum || 1)); for (const [j, q] of w) { ground[j] -= q*f; got += q*f*COL; } return got;
+}
+function level() { // strome boki się osypują, a drobne zęby wygładzają; ilość śniegu się nie zmienia
+  for (let i = 1; i < N(); i++) { const d = ground[i] - ground[i - 1], m = 1.9, q = Math.abs(d) > m ? (Math.abs(d) - m)*.25*Math.sign(d) : 0; ground[i] -= q; ground[i - 1] += q; }
+  let a = ground[0]; for (let i = 1; i < N() - 1; i++) { const b = ground[i]; ground[i] += (a + ground[i + 1] - 2*b)*.09; a = b; }
+}
+function restY(p) { const h = half(p); let s = 0, n = 0; for (let x = p.x - h*.5; x <= p.x + h*.5; x += COL) { s += top(x); n++; } return s/n - h + clamp(h*.22, 3, 12); }
+
+// ---- kawałki śniegu ----
+const half = p => p.box ? p.r*HALF : p.r;
+const maxR = () => Math.min(W, H)*.21;
+const mk = (x, y, r) => ({ x, y, r, a: 0, box: false, vx: 0, vy: 0, still: false, ground: false, link: new Set(), dots: [], seed: Math.random()*1e4 | 0 });
+function reach(p, dir) { if (!p.box) return p.r; const t = dir - p.a; return half(p)/Math.max(Math.abs(Math.cos(t)), Math.abs(Math.sin(t))); }
+const norm = a => Math.atan2(Math.sin(a), Math.cos(a)), square = a => a - Math.round(a/(PI/2))*(PI/2);
+function touch(p, q) { // jak p przylgnęłoby do q
+  let dx = p.x - q.x, dy = p.y - q.y; const dist = Math.hypot(dx, dy); let dir = dist < 4 ? -PI/2 : Math.atan2(dy, dx);
+  if (!p.box && !q.box) { const d = norm(dir + PI/2); if (Math.abs(d) < .7) dir = -PI/2 + d*.25; }
+  else if (q.box) { const d = square(dir - q.a); if (Math.abs(d) < .16) dir -= d; }
+  else if (p.box) { const d = norm(dir + PI/2); if (Math.abs(d) < .2) dir = -PI/2; }
+  const L = (half(p) + reach(q, dir))*(p.box || q.box ? .985 : .86);
+  return { q, gap: dist - L, dir, x: q.x + Math.cos(dir)*L, y: q.y + Math.sin(dir)*L, a: p.box ? square(dir) : p.a };
+}
+function snap(p, near) { let b = null; for (const q of pieces) if (q !== p && q.still) { const t = touch(p, q); if (t.gap < near && (!b || t.gap < b.gap)) b = t; } if (b && b.y > restY({ ...p, x: b.x })) { b.y = restY({ ...p, x: b.x }); if (p.box) b.a = 0; } return b; }
+function stick(p) { p.still = true; p.vx = p.vy = 0; p.link = new Set(); for (const q of pieces) if (q !== p && q.still && touch(p, q).gap < 5) { p.link.add(q); q.link.add(p); } p.ground = p.y >= restY(p) - 3; crumbs(p.x, p.y + half(p)*.9, 5, 1.2); }
+function loose(p) { p.still = p.ground = false; for (const q of p.link) q.link.delete(p); p.link.clear(); }
+function groups() { const seen = new Set(), out = []; for (const p of pieces) if (p.still && !seen.has(p)) { const g = [p]; seen.add(p); for (const a of g) for (const b of a.link) if (!seen.has(b)) { seen.add(b); g.push(b); } out.push(g); } return out; }
+function crumbs(x, y, n, v, r = 2.6) { for (let i = 0; i < n && bits.length < 500; i++) { const a = rand(0, TAU), s = rand(.2, 1)*v; bits.push({ x: x + rand(-3, 3), y: y + rand(-3, 3), vx: Math.cos(a)*s, vy: Math.sin(a)*s - v*.4, r: rand(.4, 1)*r, m: 0 }); } }
+function burst(p, vx = 0, vy = 0) { // rozpada się i cały śnieg wraca na ziemię
+  loose(p); pieces = pieces.filter(q => q !== p); if (sel === p) sel = null;
+  const n = clamp(p.r | 0, 10, 60), m = PI*p.r*p.r/n; for (let i = 0; i < n; i++) { const a = rand(0, TAU), d = Math.sqrt(Math.random())*p.r; bits.push({ x: p.x + Math.cos(a)*d, y: p.y + Math.sin(a)*d, vx: Math.cos(a)*rand(.5, 3) + vx*.25, vy: Math.sin(a)*rand(.5, 3) + vy*.2 - 1, r: rand(2, 5 + p.r*.07), m }); }
+}
+function resize(p, dr) {
+  const r = clamp(p.r + dr, 12, maxR()), area = PI*(r*r - p.r*p.r); if (!area) return; const h0 = half(p), up = p !== hold?.p && p.still;
+  if (area > 0) { const got = take(p.x, area, 260); if (got < area*.2) { falling = true; return; } p.r = Math.sqrt(p.r*p.r + got/PI); } else { put(p.x, -area, 14); p.r = r; }
+  if (p === hold?.p) hold.set = 1; if (p.box) last.r = p.r;
+  if (up) { const d = half(p) - h0, seen = new Set([p]), l = [p]; for (const a of l) for (const b of a.link) if (!seen.has(b) && b.y < a.y - 4) { seen.add(b); l.push(b); } if (!p.ground) p.y -= d; else p.y = restY(p); for (const b of l.slice(1)) b.y -= d*2; }
+}
+function reshape(p) { p.box = !p.box; p.a = p.box ? square(p.a) : p.a; if (p.box && p.ground) p.a = 0; if (hold) hold.set = 1; last = { box: p.box, r: clamp(p.r, 14, 60) }; crumbs(p.x, p.y, 8, 2); }
+const show = p => { sel = p; selT = 210; };
+
+// ---- mysz i palec ----
+const at = (x, y) => { for (let i = pieces.length - 1; i >= 0; i--) { const p = pieces[i]; if (Math.hypot(p.x - x, p.y - y) < reach(p, Math.atan2(y - p.y, x - p.x)) + 3) return p; } };
+const knobs = p => { const g = half(p) + 30; let x0 = p.x - g, x1 = p.x + g; if (x0 < 22) { x1 += 22 - x0; x0 = 22; } if (x1 > W - 22) { x0 -= x1 - W + 22; x1 = W - 22; } return [[x0, p.y, -1], [x1, p.y, 1], [p.x, Math.max(p.y - g, 22 - H), 0]]; };
+let last = { box: false, r: 26 }; // następny kawałek wzięty do góry ma ten sam kształt i wielkość
+let press = 0; // przytrzymany guzik wielkości
+cv.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button) return; try { cv.setPointerCapture(e.pointerId); } catch {}
+  const x = e.clientX, y = e.clientY - H; mouse = { x, y };
+  if (sel && selT > 0) { const k = knobs(sel).find(k => Math.hypot(k[0] - x, k[1] - y) < 22); if (k) { show(sel); if (k[2]) press = k[2]; else reshape(sel); return; } }
+  const p = at(x, y);
+  if (p) { hold = { p, old: 1, ox: p.x - x, oy: p.y - y, sx: x, sy: y, up: false, moved: false }; show(p); }
+  else if (y > top(x) - 6) { const q = mk(x, top(x) - 2, 5); hold = { p: q, ox: 0, oy: 0, sx: x, sy: y, up: false, moved: false, dig: x }; sel = null; }
+});
+cv.addEventListener('pointermove', e => { if (!e.isPrimary) return; mouse = { x: e.clientX, y: e.clientY - H }; if (hold && !hold.moved && Math.hypot(mouse.x - hold.sx, mouse.y - hold.sy) > 5) { hold.moved = true; const p = hold.p; if (hold.old) { loose(p); pieces = pieces.filter(q => q !== p); } pieces.push(p); show(p); } });
+const drop = () => {
+  press = 0; if (!hold) return; const { p, moved, up, sn } = hold, v = Math.hypot(p.vx, p.vy); hold = null; if (!moved) return;
+  if (v > 11) { p.fly = 1; const k = Math.min(1, 26/v); p.vx *= k; p.vy *= k; return; }
+  if (up && sn) { p.x = sn.x; p.y = sn.y; p.a = sn.a; stick(p); } else { p.vx = clamp(p.vx, -4, 4); p.vy = clamp(p.vy, -4, 4); } show(p);
+};
+cv.addEventListener('pointerup', e => e.isPrimary && drop()); cv.addEventListener('pointercancel', e => e.isPrimary && drop());
+const keys = new Set();
+addEventListener('keydown', e => {
+  if (!e.key.startsWith('Arrow') && e.key !== 'Delete' && e.key !== 'Backspace') return; e.preventDefault();
+  const p = hold?.moved ? hold.p : sel; if (!p) return; show(p);
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { if (!e.repeat) reshape(p); } else if (e.key.startsWith('Arrow')) keys.add(e.key); else if (!hold) burst(p);
+});
+addEventListener('keyup', e => keys.delete(e.key)); addEventListener('blur', () => keys.clear());
+
+// ---- ruch ----
+function carry() {
+  const p = hold.p, tx = mouse.x + hold.ox, ty = mouse.y + hold.oy, px = p.x, py = p.y, h = half(p);
+  if (hold.dig !== undefined && !hold.set) {
+    const lift = mouse.y < hold.sy - 26 && Math.abs(mouse.x - hold.sx) < 60, goal = lift ? last.r : 22; if (lift && !p.box && last.box) p.box = true;
+    if (p.r < goal) { const got = take(hold.dig, Math.min(PI*(goal*goal - p.r*p.r), 260 + goal*goal*.3), 34 + goal*1.5); p.r = Math.min(goal, Math.sqrt(p.r*p.r + Math.max(got, 40)/PI)); } else if (lift) hold.set = 1;
+  }
+  hold.ox *= .9; hold.oy *= .9;
+  hold.up = ty < restY(p) - (hold.up ? 6 : 16 + h*.5); hold.sn = null;
+  p.x = clamp(p.x + (tx - p.x)*.45, Math.min(h, W/2), Math.max(W - h, W/2));
+  if (hold.up) { p.y = Math.max(p.y + (ty - p.y)*.45, h - H); p.y = Math.min(p.y, restY(p)); if (Math.hypot(p.x - px, p.y - py) < 9) hold.sn = snap(p, 22); if (p.box) p.a += square((hold.sn ? hold.sn.a : 0) - p.a)*.3; }
+  else { // toczenie: kula zbiera śnieg, po którym jedzie
+    const d = p.x - px; if (!p.box) p.a += d/p.r; else p.a -= square(p.a)*.3;
+    if (!p.box && Math.abs(d) > .3 && p.r < maxR()) { const a = col(Math.min(px, p.x) - p.r*.25), b = col(Math.max(px, p.x) + p.r*.25); let v = 0; const f = Math.min(.25, Math.abs(d)*.011); for (let i = a; i <= b; i++) { const q = Math.max(0, ground[i] - MIN)*f; ground[i] -= q; v += q*COL; } p.r = Math.min(maxR(), Math.sqrt(p.r*p.r + v/PI)); if (Math.random() < .5) crumbs(p.x - Math.sign(d)*p.r*.5, top(p.x) - 2, 1, 1.6); }
+    p.y += (restY(p) - p.y)*.5;
+  }
+  p.vx = p.vx*.5 + (p.x - px)*.5; p.vy = p.vy*.5 + (p.y - py)*.5;
+}
+function strike(p, q) { // rzucona kula trafia w coś
+  const vx = p.vx, vy = p.vy, f = clamp(p.r/q.r, .3, 1.6); burst(p, vx, vy); loose(q);
+  if (q.r < p.r*1.15 || q.r < 20) burst(q, vx, vy); else { q.vx = vx*.45*f; q.vy = -2 - Math.abs(vx)*.12*f; q.hop = 14; }
+}
+function move(p) {
+  if (p.hop) p.hop--; p.vy += .5; p.x += p.vx; p.y += p.vy; const h = half(p);
+  if (p.x < h || p.x > W - h) { p.x = clamp(p.x, h, Math.max(h, W - h)); if (p.fly && Math.abs(p.vx) > 9) return burst(p, -p.vx, p.vy); p.vx *= -.3; }
+  if (!p.hop) for (const q of pieces) if (q !== p && q.still) {
+    const t = touch(p, q); if (t.gap > 0) continue; if (p.fly) return strike(p, q);
+    if (Math.abs(norm(t.dir + PI/2)) < 1) { p.x = t.x; p.y = t.y; p.a = t.a; return stick(p); }
+    p.x = t.x; p.vx = p.vx*.3 + Math.sign(t.x - q.x)*.5;
+  }
+  const y = restY(p);
+  if (p.y >= y) {
+    if (p.fly && p.r < 34) return burst(p, p.vx, -p.vy*.3); p.fly = 0; p.y = y;
+    if (p.vy > 5) crumbs(p.x, y + h, Math.min(16, p.vy*1.2), 2.4); p.vy = 0;
+    if (p.box) { p.vx *= .6; p.a -= square(p.a)*.35; } else { p.vx *= .955; p.a += p.vx/p.r; }
+    if (Math.abs(p.vx) < .25 && (!p.box || Math.abs(square(p.a)) < .02)) { if (p.box) p.a = 0; stick(p); }
+  }
+}
+function step() {
+  if (hold?.moved) carry();
+  const d = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0) || press, tgt = hold?.moved ? hold.p : sel; if (d && tgt) { resize(tgt, d*.55); show(tgt); }
+  if (selT > 0 && !hold) selT--;
+  for (const p of [...pieces]) if (!p.still && p !== hold?.p) move(p);
+  for (const g of groups()) { // całość stoi na ziemi albo spada
+    const feet = g.filter(p => p.ground); if (!feet.length) { for (const p of g) loose(p); continue; }
+    let m = Infinity; for (const p of feet) m = Math.min(m, restY(p) - p.y); m = clamp(m, -.6, 2.5); if (Math.abs(m) > .05) for (const p of g) p.y += m;
+  }
+  bits = bits.filter(b => { b.vy += .22; b.x += b.vx; b.y += b.vy; if (b.y > top(b.x) && b.vy > 0) { if (b.m) put(clamp(b.x, 0, W), b.m, 4); return false; } return b.y < 50; });
+  snowfall(); level();
+}
+// Pada, aż uzbiera się warstwa. Potem przestaje i wraca dopiero, gdy śniegu ubędzie.
+let calmF = 0;
+function snowfall() {
+  if (++calmF % 30 === 0) { const avg = ground.reduce((a, b) => a + b, 0)/N(); if (avg > full()) falling = false; else if (avg < full()*.86) falling = true; }
+  if (falling) { const n = W/1000*1.5; for (let i = 0; i < Math.floor(n) + (Math.random() < n % 1); i++) { const z = Math.random(); flakes.push({ x: rand(-40, W + 40), y: -H - 8, r: 1.1 + z*z*2.7, v: 1.1 + z*1.5, p: rand(0, TAU) }); } }
+  flakes = flakes.filter(f => {
+    f.p += .02; f.y += f.v; f.x += Math.sin(f.p)*.45;
+    if (f.y > top(f.x)) { if (f.x > 0 && f.x < W) put(f.x, 9 + f.r*7, 3); return false; }
+    if (f.r > 1.6) for (const p of pieces) if (p.still && Math.abs(f.x - p.x) < half(p) && f.y > p.y - p.r*1.3 && f.y < p.y) { const dx = f.x - p.x, dy = f.y - p.y; if (Math.hypot(dx, dy) < reach(p, Math.atan2(dy, dx))) { if (p.dots.length < 26) { const k = Math.cos(-p.a), s = Math.sin(-p.a); p.dots.push([(dx*k - dy*s)/p.r, (dx*s + dy*k)/p.r, f.r]); } else put(p.x + Math.sign(dx || 1)*(half(p) + 8), 9 + f.r*7, 3); return false; } }
+    return true;
+  });
+}
+
+// ---- rysowanie ----
+const grain = (() => { const k = document.createElement('canvas'); k.width = k.height = 640; const x = k.getContext('2d'); for (let i = 0; i < 7000; i++) { x.fillStyle = Math.random() < .55 ? `rgba(120,126,136,${rand(.05, .2)})` : `rgba(255,255,255,${rand(.4, .9)})`; x.beginPath(); x.arc(rand(2, 638), rand(2, 638), rand(.4, 1.5), 0, TAU); x.fill(); } return c.createPattern(k, 'repeat'); })();
+function shape(p, r) {
+  const n = 72, h = r*HALF, q = h*.26; c.beginPath();
+  if (!p.box) for (let i = 0; i < n; i++) { const a = i/n*TAU, d = r*(1 + .006*Math.sin(a*3 + p.seed) + .004*Math.sin(a*7 + p.seed*2)); c.lineTo(Math.cos(a)*d, Math.sin(a)*d); }
+  else c.roundRect(-h, -h, h*2, h*2, q);
+  c.closePath();
+}
+function drawPiece(p, x = p.x, y = p.y, a = p.a) {
+  const r = p.r, k = Math.cos(-a), s = Math.sin(-a), rot = (u, v) => [u*k - v*s, u*s + v*k]; c.save(); c.translate(x, y); c.rotate(a); shape(p, r);
+  const [lx, ly] = rot(-r*.38, -r*.48), g = c.createRadialGradient(lx, ly, r*.1, lx*.45, ly*.45, r*(p.box ? 1.32 : 1.13)); g.addColorStop(0, '#fff'); g.addColorStop(.5, '#f6f7f9'); g.addColorStop(.82, '#dcdfe5'); g.addColorStop(1, '#b4b9c3');
+  c.fillStyle = g; c.fill(); c.fillStyle = grain; c.fill(); if (p.box) { c.strokeStyle = 'rgba(140,147,160,.55)'; c.lineWidth = 1.2; c.stroke(); }
+  c.fillStyle = '#fff'; for (const d of p.dots) { c.beginPath(); c.arc(d[0]*r, d[1]*r, d[2], 0, TAU); c.fill(); }
+  c.restore();
+}
+function draw() {
+  c.setTransform(D, 0, 0, D, 0, 0); c.fillStyle = '#202226'; c.fillRect(0, 0, W, H); c.translate(0, H);
+  c.fillStyle = '#fff'; for (const f of flakes) { c.globalAlpha = clamp(.35 + f.r*.2, 0, 1); c.beginPath(); c.arc(f.x, f.y, f.r, 0, TAU); c.fill(); } c.globalAlpha = 1;
+  for (const p of pieces) if (p !== hold?.p) drawPiece(p);
+  const hp = hold?.moved && hold.p; if (hp && !hold.up) drawPiece(hp);
+  // ziemia
+  const y0 = -Math.max(...ground), g = c.createLinearGradient(0, y0, 0, 0); g.addColorStop(0, '#fff'); g.addColorStop(.35, '#f1f3f6'); g.addColorStop(1, '#ccd1d9');
+  c.beginPath(); c.moveTo(-5, 5); for (let i = 0; i < N(); i++) c.lineTo(i*COL, -ground[i]); c.lineTo(W + 5, 5); c.closePath(); c.fillStyle = g; c.fill(); c.fillStyle = grain; c.fill();
+  c.save(); c.clip(); for (const p of pieces) if (p.ground || (p === hp && !hold.up)) { const h = half(p), y = p.y + h - 2; c.save(); c.translate(p.x + h*.12, y); c.scale(1, .2); const s = c.createRadialGradient(0, 0, h*.2, 0, 0, h*1.15); s.addColorStop(0, 'rgba(90,98,114,.34)'); s.addColorStop(1, 'rgba(90,98,114,0)'); c.fillStyle = s; c.beginPath(); c.arc(0, 0, h*1.15, 0, TAU); c.fill(); c.restore(); } c.restore();
+  if (hp && hold.up) { const t = hold.sn; t ? drawPiece(hp, t.x, t.y, hp.a) : drawPiece(hp); }
+  c.fillStyle = '#fff'; for (const b of bits) { c.beginPath(); c.arc(b.x, b.y, b.r, 0, TAU); c.fill(); }
+  if (sel && selT > 0 && !hold) { // strzałki przy ostatnio ruszonym kawałku, same znikają
+    c.globalAlpha = Math.min(1, selT/40); c.lineWidth = 2.5; c.lineCap = c.lineJoin = 'round';
+    for (const [x, y, d] of knobs(sel)) { c.fillStyle = '#3a3d44'; c.beginPath(); c.arc(x, y, 17, 0, TAU); c.fill(); c.strokeStyle = '#fff'; c.beginPath(); if (d) { c.moveTo(x - d*3, y - 6); c.lineTo(x + d*3.5, y); c.lineTo(x - d*3, y + 6); } else if (sel.box) c.arc(x, y, 6.5, 0, TAU); else c.roundRect(x - 6, y - 6, 12, 12, 2); c.stroke(); }
+    c.globalAlpha = 1;
+  }
+}
+
+// ---- start ----
+function fit() {
+  W = innerWidth; H = innerHeight; D = Math.min(2, devicePixelRatio || 1); cv.width = W*D; cv.height = H*D;
+  const n = Math.ceil(W/COL) + 2, old = ground, base = full()*.5; ground = Array.from({ length: n }, (_, i) => old[i] ?? (old.length ? old.at(-1) : base + Math.sin(i*.021)*7 + Math.sin(i*.008 + 1)*9));
+  for (const p of pieces) if (p.x > W - half(p)) { loose(p); p.x = Math.max(half(p), W - half(p)); }
+}
+function start(s) {
+  if (s?.v === 2) { ground = s.g; pieces = s.p.map(q => ({ ...mk(q.x, q.y, q.r), a: q.a, box: q.box, still: q.still })); }
+  fit(); addEventListener('resize', fit);
+  if (pieces.length) for (const p of pieces) if (p.still) stick(p);
+  if (!s) for (let i = 0; i < 620; i++) snowfall(), i % 3 || level();
+  let last = performance.now(), acc = 0; const loop = now => { acc = Math.min(acc + now - last, 60); last = now; while (acc >= 16.6) { step(); acc -= 16.667; } draw(); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+  window.claude?.hot?.snapshot(() => ({ v: 2, g: ground.map(Math.round), p: pieces.map(({ x, y, r, a, box, still }) => ({ x, y, r, a, box, still })) }));
+}
+window.snow = { get s() { return { pieces, flakes, falling, H, avg: ground.reduce((a, b) => a + b, 0)/N(), full: full() }; }, top };
+if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d?.v ? d : null)); else start(window.claude?.hot?.data);
+}
+</script></body></html>
